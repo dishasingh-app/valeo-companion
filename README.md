@@ -1,3 +1,25 @@
+# Valeo Companion
+
+Bare React Native app (Android first) that reads data from a QC Wireless smartwatch through a native bridge. Tabs: Today, BioTwin, Menu.
+
+## Before the first Android build: add the watch SDK
+
+The vendor SDK is not in this repo. Copy `qc_sdk.aar` from the QC Wireless SDK package to:
+
+```
+android/app/libs/qc_sdk.aar
+```
+
+Gradle loads it with `implementation(files("libs/qc_sdk.aar"))`, so the Android build fails without it.
+
+## Toolchain
+
+- Node 22 (`.nvmrc`), JDK 17
+- Metro runs on port 8082: `npx react-native start --port 8082`
+- Phone over USB: `npm run phone` (sets up `adb reverse` for Metro and Reactotron, then restarts the app)
+
+---
+
 This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
 
 # Getting Started

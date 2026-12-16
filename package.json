@@ -8,13 +8,19 @@
     "ios:clear-prebuild-caches": "rm -rf $HOME/Library/Caches/ReactNative",
     "lint": "eslint .",
     "start": "react-native start",
-    "test": "jest"
+    "test": "jest",
+    "phone": "adb reverse tcp:8082 tcp:8082 && adb reverse tcp:9090 tcp:9090 && adb shell am force-stop com.valeo.companion && adb shell am start -n com.valeo.companion/.MainActivity"
   },
   "dependencies": {
+    "@react-native/new-app-screen": "0.89.1",
+    "@react-navigation/bottom-tabs": "^7.22.1",
+    "@react-navigation/native": "^7.5.3",
+    "@react-navigation/native-stack": "^7.21.2",
     "react": "19.3.0",
     "react-native": "0.89.1",
-    "@react-native/new-app-screen": "0.89.1",
-    "react-native-safe-area-context": "^5.5.2"
+    "react-native-safe-area-context": "^5.5.2",
+    "react-native-screens": "^4.31.0",
+    "react-native-svg": "^15.16.2"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
@@ -34,9 +40,18 @@
     "jest": "^29.6.3",
     "prettier": "2.8.8",
     "react-test-renderer": "19.3.0",
+    "reactotron-react-native": "^5.3.1",
     "typescript": "^6.0.3"
   },
   "engines": {
     "node": ">= 22.11.0"
+  },
+  "codegenConfig": {
+    "name": "ValeoCompanionSpecs",
+    "type": "modules",
+    "jsSrcsDir": "src/devices/native",
+    "android": {
+      "javaPackageName": "com.valeo.companion.specs"
+    }
   }
 }

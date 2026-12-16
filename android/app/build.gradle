@@ -111,6 +111,11 @@ dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
 
+    // QC Wireless wearable SDK (vendor AAR, v1.0.0). Wrapped by com.valeo.companion.qc.
+    implementation(files("libs/qc_sdk.aar"))
+    // The SDK posts connection events through LocalBroadcastManager.
+    implementation("androidx.localbroadcastmanager:localbroadcastmanager:1.1.0")
+
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")
     } else {

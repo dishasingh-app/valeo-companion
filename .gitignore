@@ -73,3 +73,7 @@ yarn-error.log
 !.yarn/releases
 !.yarn/sdks
 !.yarn/versions
+
+# Vendor watch SDK (QC Wireless). Not redistributable here; get it from the
+# vendor package and place it at android/app/libs/qc_sdk.aar (see README).
+android/app/libs/*.aar
