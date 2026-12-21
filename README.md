@@ -12,6 +12,38 @@ android/app/libs/qc_sdk.aar
 
 Gradle loads it with `implementation(files("libs/qc_sdk.aar"))`, so the Android build fails without it.
 
+## BioTwin voice assistant (Gemini Live POC)
+
+Realtime voice-to-voice with the BioTwin: **BioTwin tab → Talk to your BioTwin**. The screen is reached through the `Voice` route.
+
+The app streams mic audio over a WebSocket to the separate backend, **`../valeo-voice-server`**. That server holds the Gemini key and runs the Gemini Live session (see its README).
+
+Run the demo on an Android phone over USB:
+
+```sh
+# 1. backend (needs GEMINI_API_KEY in valeo-voice-server/.env)
+cd ../valeo-voice-server && npm start
+# 2. Metro
+npx react-native start --port 8082
+# 3. phone: forwards Metro (8082), Reactotron (9090) and the voice server (8787), then launches
+npm run phone          # with two devices attached: ANDROID_SERIAL=<serial> npm run phone
+```
+
+For a phone on Wi-Fi instead of USB, set `VOICE_SERVER_URL` in `src/modules/voice/config.ts` to the LAN URL the server prints at startup.
+
+Code lives in `src/modules/voice/`:
+
+- `screens/VoiceScreen` is the screen.
+- `components/` holds the orb, the controls and the transcript.
+- `hooks/useVoiceSession` binds the session to React.
+- `services/` holds:
+  - `VoiceSessionManager`: connection, reconnect, mute, interrupt
+  - `VoiceEventHandler`: pure turn/transcript/state logic, unit tested
+  - `GeminiSocketClient`: the WebSocket
+  - `AudioManager`: the facade over the native module
+
+Native audio is an app-local TurboModule (spec `src/modules/voice/native/NativeVoiceAudio.ts`, Android implementation `android/.../voice/VoiceAudioModule.kt`). Capture uses AudioRecord on `VOICE_COMMUNICATION` (hardware echo cancellation, so barge-in works on speakerphone), 16 kHz PCM16. Playback uses a streaming AudioTrack at 24 kHz with a bounded queue and instant flush on interrupt. iOS is not implemented yet: `TurboModuleRegistry.get` returns null there, and the screen shows a clear error.
+
 ## Toolchain
 
 - Node 22 (`.nvmrc`), JDK 17

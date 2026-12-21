@@ -8,6 +8,7 @@ import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.valeo.companion.qc.QcSdk
 import com.valeo.companion.qc.QcWirelessPackage
+import com.valeo.companion.voice.VoiceAudioPackage
 
 class MainApplication : Application(), ReactApplication {
 
@@ -18,6 +19,7 @@ class MainApplication : Application(), ReactApplication {
         PackageList(this).packages.apply {
           // App-local native modules (not autolinked).
           add(QcWirelessPackage())
+          add(VoiceAudioPackage())
         },
     )
   }

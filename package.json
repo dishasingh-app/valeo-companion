@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "start": "react-native start",
     "test": "jest",
-    "phone": "adb reverse tcp:8082 tcp:8082 && adb reverse tcp:9090 tcp:9090 && adb shell am force-stop com.valeo.companion && adb shell am start -n com.valeo.companion/.MainActivity"
+    "phone": "adb reverse tcp:8082 tcp:8082 && adb reverse tcp:9090 tcp:9090 && adb reverse tcp:8787 tcp:8787 && adb shell am force-stop com.valeo.companion && adb shell am start -n com.valeo.companion/.MainActivity",
+    "voice:reverse": "adb reverse tcp:8787 tcp:8787"
   },
   "dependencies": {
     "@react-native/new-app-screen": "0.89.1",
@@ -49,7 +50,7 @@
   "codegenConfig": {
     "name": "ValeoCompanionSpecs",
     "type": "modules",
-    "jsSrcsDir": "src/devices/native",
+    "jsSrcsDir": "src",
     "android": {
       "javaPackageName": "com.valeo.companion.specs"
     }

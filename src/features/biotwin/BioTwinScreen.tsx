@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import {
   Card,
   Chip,
   IconCircle,
   Label,
+  Orb,
   Screen,
   SectionHeader,
   T,
@@ -17,6 +19,7 @@ import { bodySystems, twin } from '../../data/sample';
 // Slide 3, part 4: biological age, pace of aging and six body systems.
 export function BioTwinScreen() {
   const [w, setW] = useState(0);
+  const navigation = useNavigation();
   return (
     <Screen scroll>
       <View style={s.head}>
@@ -67,6 +70,17 @@ export function BioTwinScreen() {
         <View style={s.heroFigure} pointerEvents="none">
           <TwinFigure height={250} id="tab-twin" />
         </View>
+      </Card>
+
+      <Card style={s.talk} onPress={() => navigation.navigate('Voice')}>
+        <Orb size={40} id="talk-orb" />
+        <View style={s.flex}>
+          <T>Talk to your BioTwin</T>
+          <T v="small" color={colors.inkFaint}>
+            Ask about your sleep, activity or heart rate
+          </T>
+        </View>
+        <Icon name="mic" size={18} color={colors.teal} />
       </Card>
 
       <Card style={s.complete} onPress={() => {}}>
@@ -123,6 +137,14 @@ const s = StyleSheet.create({
   paceBar: { height: 16 },
   mini: { flexDirection: 'row', gap: spacing.lg, marginTop: spacing.md },
   heroFigure: { position: 'absolute', right: -24, top: 10 },
+  talk: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: spacing.sm,
+    borderColor: colors.tealDeep,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
   complete: {
     flexDirection: 'row',
     alignItems: 'center',
