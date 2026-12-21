@@ -89,19 +89,24 @@ export function PrimaryButton({
   onPress,
   hint,
   style,
+  disabled,
 }: {
   label: string;
   onPress: () => void;
   hint?: string;
   style?: StyleProp<ViewStyle>;
+  disabled?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }}
       onPress={onPress}
+      disabled={disabled}
       style={({ pressed }) => [
         styles.primary,
         pressed && styles.pressed,
+        disabled && styles.primaryDisabled,
         style,
       ]}
     >
@@ -349,6 +354,7 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: spacing.lg,
   },
+  primaryDisabled: { opacity: 0.35 },
   primaryText: { color: colors.buttonInk, fontSize: 16, fontWeight: '600' },
   primaryHint: { color: '#6B7176', fontWeight: '400' },
   small: {

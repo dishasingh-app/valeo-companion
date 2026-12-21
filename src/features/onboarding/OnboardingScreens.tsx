@@ -1,10 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import Svg, { Path } from 'react-native-svg';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   BackButton,
-  Backdrop,
   Card,
   Chip,
   IconCircle,
@@ -21,7 +27,19 @@ import type { OnboardingStackParamList } from '../../navigation/types';
 import { useAppState } from '../../state/AppState';
 import { getProvider } from '../../devices';
 import { colors, radius, spacing } from '../../theme';
-import { sleepQuestion, twin, user, wearables } from '../../data/sample';
+import { twin, user, wearables } from '../../data/sample';
+import {
+  NONE_OF_THESE,
+  questions,
+  type Evidence,
+} from '../../data/questionnaire';
+
+// Photos cropped from the slide 2 mockups.
+const PORTRAIT = require('../../assets/onboarding/welcome-portrait.jpg');
+const PORTRAIT_RATIO = 534 / 515; // width / height
+const PORTRAIT_WALL = '#61695C'; // wall colour at the photo's top edge
+const WEARABLES = require('../../assets/onboarding/wearables.jpg');
+const FACE = require('../../assets/onboarding/face-scan.jpg');
 
 type P<K extends keyof OnboardingStackParamList> = NativeStackScreenProps<
   OnboardingStackParamList,
@@ -64,18 +82,33 @@ function Footer({ children }: { children: React.ReactNode }) {
   return <View style={s.footer}>{children}</View>;
 }
 
+/**
+ * Slide 2's portrait behind the welcome copy: plain wall above it, then the
+ * photo under the header. The fade into the wall and into black is baked
+ * into the image (SVG gradients with opacity draw unreliably on Android).
+ */
+function WelcomeBackground() {
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const top = insets.top + 52;
+  const height = width / PORTRAIT_RATIO;
+  return (
+    <View style={[StyleSheet.absoluteFill, s.welcomeBg]} pointerEvents="none">
+      <View style={[s.wall, { height: top + 1 }]} />
+      <Image
+        source={PORTRAIT}
+        style={[s.portrait, { top, width, height }]}
+        resizeMode="cover"
+        accessibilityIgnoresInvertColors
+      />
+    </View>
+  );
+}
+
 // 1 · Welcome
 export function WelcomeScreen({ navigation }: P<'Welcome'>) {
   return (
-    <Screen
-      edges={['top', 'bottom']}
-      background={
-        <Backdrop
-          id="welcome"
-          stops={['#4E5A4F', '#2C342E', '#0B0D0C', '#050607']}
-        />
-      }
-    >
+    <Screen edges={['top', 'bottom']} background={<WelcomeBackground />}>
       <View style={s.welcomeTop}>
         <View style={s.brand}>
           <View style={s.brandDot} />
@@ -84,20 +117,8 @@ export function WelcomeScreen({ navigation }: P<'Welcome'>) {
         <Chip label={`Sponsored by ${user.employer}`} />
       </View>
 
-      <View style={s.welcomeHero}>
-        <View style={s.dataTag}>
-          <Icon name="ring" size={10} color={colors.ink} />
-          <T v="label" color={colors.ink}>
-            {'HRV\n41 MS'}
-          </T>
-        </View>
-        <TwinFigure height={280} id="welcome-twin" />
-        <View style={[s.dataTag, s.dataTagLow]}>
-          <T v="label" color={colors.ink}>
-            {'RESTING HR\n64 BPM'}
-          </T>
-        </View>
-      </View>
+      {/* The photo carries the HRV and resting HR tags from the slide. */}
+      <View style={s.welcomeHero} />
 
       <Label>AI BioTwin · Doctor-guided</Label>
       <T v="title" style={s.welcomeTitle}>
@@ -160,10 +181,12 @@ export function ConnectDeviceScreen({ navigation }: P<'ConnectDevice'>) {
         to 90 days of history.
       </T>
 
-      <View style={s.devicePhoto}>
-        <Backdrop id="ring-photo" stops={['#3A3F44', '#1C2023', '#101214']} />
-        <IconCircle name="ring" size={64} bg="rgba(0,0,0,0.35)" />
-      </View>
+      <Image
+        source={WEARABLES}
+        style={s.devicePhoto}
+        resizeMode="cover"
+        accessibilityLabel="Valeo Ring, a band and a sensor"
+      />
 
       <Card style={s.list}>
         {wearables.map((w, i) => (
@@ -223,23 +246,12 @@ export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
       </T>
 
       <View style={s.scan}>
-        <Backdrop id="scan-bg" stops={['#2A2622', '#1A1715', '#0C0B0A']} />
-        <Svg width="70%" height="70%" viewBox="0 0 100 100">
-          {[
-            'M5 22 V5 H22',
-            'M78 5 H95 V22',
-            'M95 78 V95 H78',
-            'M22 95 H5 V78',
-          ].map(d => (
-            <Path
-              key={d}
-              d={d}
-              stroke="#FFFFFF"
-              strokeWidth={1.2}
-              fill="none"
-            />
-          ))}
-        </Svg>
+        <Image
+          source={FACE}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+          accessibilityLabel="Face scan in progress"
+        />
         <View style={s.scanStats}>
           {[
             ['Heart rate', '72', 'bpm'],
@@ -277,67 +289,123 @@ export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
   );
 }
 
-// 4 · Questions mapped against wearable data
+// 4 · Questions mapped against wearable data. One screen steps through the
+// whole set (src/data/questionnaire.ts); Back goes to the previous question.
 export function QuestionnaireScreen({ navigation }: P<'Questionnaire'>) {
-  const [pick, setPick] = useState(1);
-  const q = sleepQuestion;
+  const [index, setIndex] = useState(0);
+  const [answers, setAnswers] = useState<Record<string, string[]>>({});
+  const q = questions[index];
+  const picked = answers[q.id] ?? [];
+  const last = index === questions.length - 1;
+
+  const toggle = (option: string) =>
+    setAnswers(a => {
+      if (!q.multi) return { ...a, [q.id]: [option] };
+      const cur = a[q.id] ?? [];
+      // "None of these" clears the rest, and picking anything clears it.
+      const next =
+        option === NONE_OF_THESE
+          ? [NONE_OF_THESE]
+          : cur.includes(option)
+          ? cur.filter(o => o !== option)
+          : [...cur.filter(o => o !== NONE_OF_THESE), option];
+      return { ...a, [q.id]: next };
+    });
+
+  const back = () => (index > 0 ? setIndex(index - 1) : navigation.goBack());
+  const next = () =>
+    last ? navigation.navigate('BuildTwin') : setIndex(index + 1);
+
   return (
     <Screen edges={['top', 'bottom']}>
       <StepHeader
         step={3}
-        extra="Question 4 of 10"
-        onBack={navigation.goBack}
+        extra={`Question ${index + 1} of ${questions.length}`}
+        onBack={back}
       />
       <T v="title">{q.title}</T>
+      {q.hint ? (
+        <T color={colors.inkMuted} style={s.qHint}>
+          {q.hint}
+        </T>
+      ) : null}
 
-      <Card style={s.evidence}>
-        <View style={s.between}>
-          <T v="small" color={colors.inkMuted}>
-            {q.evidence.label}
-          </T>
-          <T v="small" color={colors.teal}>
-            {q.evidence.value}
-          </T>
-        </View>
-        <View style={s.wakeRow}>
-          {q.wakeUps.map((n, i) => (
-            <View key={q.days[i]} style={s.wakeCol}>
-              <View style={s.wakeDots}>
-                {Array.from({ length: n }).map((_, j) => (
-                  <View key={j} style={s.wakeDot} />
-                ))}
-              </View>
-              <T v="small" color={colors.inkFaint} style={s.tiny}>
-                {q.days[i]}
-              </T>
-            </View>
-          ))}
-        </View>
-      </Card>
+      {q.evidence ? <EvidenceCard e={q.evidence} /> : null}
 
       <View style={s.options}>
-        {q.options.map((o, i) => (
-          <Card
-            key={o}
-            highlighted={pick === i}
-            onPress={() => setPick(i)}
-            style={s.option}
-          >
-            <T>{o}</T>
-            <View style={[s.radio, pick === i && s.radioOn]}>
-              {pick === i && <View style={s.radioDot} />}
-            </View>
-          </Card>
-        ))}
+        {q.options.map(o => {
+          const on = picked.includes(o);
+          return (
+            <Card
+              key={o}
+              highlighted={on}
+              onPress={() => toggle(o)}
+              style={s.option}
+            >
+              <T style={s.flex}>{o}</T>
+              <View style={[q.multi ? s.check : s.radio, on && s.radioOn]}>
+                {on &&
+                  (q.multi ? (
+                    <Icon name="check" size={12} color={colors.buttonInk} />
+                  ) : (
+                    <View style={s.radioDot} />
+                  ))}
+              </View>
+            </Card>
+          );
+        })}
       </View>
 
       <Footer>
         <PrimaryButton
-          label="Continue"
-          onPress={() => navigation.navigate('BuildTwin')}
+          label={last ? 'Finish' : 'Continue'}
+          onPress={next}
+          disabled={picked.length === 0}
         />
       </Footer>
     </Screen>
+  );
+}
+
+/** What the wearables already show for this question. */
+function EvidenceCard({ e }: { e: Evidence }) {
+  const max = e.kind === 'bars' ? Math.max(...e.values, 1) : 1;
+  return (
+    <Card style={s.evidence}>
+      <View style={s.between}>
+        <T v="small" color={colors.inkMuted}>
+          {e.label}
+        </T>
+        <T v="small" color={colors.teal}>
+          {e.value}
+        </T>
+      </View>
+      <View style={s.wakeRow}>
+        {e.days.map((day, i) => (
+          <View key={day} style={s.wakeCol}>
+            {e.kind === 'dots' ? (
+              <View style={s.wakeDots}>
+                {Array.from({ length: e.counts[i] }).map((_, j) => (
+                  <View key={j} style={s.wakeDot} />
+                ))}
+              </View>
+            ) : (
+              <View style={s.barTrack}>
+                <View
+                  style={[
+                    s.barFill,
+                    { height: `${Math.max(6, (e.values[i] / max) * 100)}%` },
+                  ]}
+                />
+              </View>
+            )}
+            <T v="small" color={colors.inkFaint} style={s.tiny}>
+              {day}
+            </T>
+          </View>
+        ))}
+      </View>
+    </Card>
   );
 }
 
@@ -516,7 +584,10 @@ const s = StyleSheet.create({
     borderRadius: 7,
     backgroundColor: colors.teal,
   },
-  welcomeHero: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  welcomeHero: { flex: 1 },
+  welcomeBg: { backgroundColor: colors.background },
+  wall: { backgroundColor: PORTRAIT_WALL },
+  portrait: { position: 'absolute' },
   dataTag: {
     position: 'absolute',
     left: 0,
@@ -534,11 +605,10 @@ const s = StyleSheet.create({
   },
 
   devicePhoto: {
-    height: 120,
+    width: '100%',
+    height: undefined,
+    aspectRatio: 460 / 162,
     borderRadius: radius.md,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
     marginBottom: spacing.md,
   },
   list: { paddingVertical: 4 },
@@ -555,8 +625,8 @@ const s = StyleSheet.create({
   connected: { flexDirection: 'row', alignItems: 'center', gap: 4 },
 
   scan: {
-    flex: 1,
-    maxHeight: 380,
+    width: '100%',
+    aspectRatio: 456 / 404,
     borderRadius: radius.lg,
     overflow: 'hidden',
     alignItems: 'center',
@@ -582,12 +652,40 @@ const s = StyleSheet.create({
   evidence: { marginTop: spacing.md, gap: spacing.md },
   wakeRow: { flexDirection: 'row', justifyContent: 'space-between' },
   wakeCol: { alignItems: 'center', gap: 6 },
-  wakeDots: { height: 30, justifyContent: 'center', gap: 4 },
+  wakeDots: {
+    minHeight: 44,
+    width: 26,
+    paddingVertical: 8,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: colors.surfaceRaised,
+  },
   wakeDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
     backgroundColor: colors.teal,
+  },
+  qHint: { marginTop: spacing.sm },
+  barTrack: {
+    width: 14,
+    height: 44,
+    borderRadius: 4,
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+    backgroundColor: colors.surfaceRaised,
+  },
+  barFill: { width: '100%', borderRadius: 4, backgroundColor: colors.teal },
+  check: {
+    width: 18,
+    height: 18,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: colors.inkFaint,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   options: { gap: spacing.sm, marginTop: spacing.md },
   option: {
@@ -605,12 +703,12 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  radioOn: { borderColor: colors.ink },
+  radioOn: { borderColor: colors.ink, backgroundColor: colors.ink },
   radioDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: colors.ink,
+    backgroundColor: colors.buttonInk,
   },
 
   figure: { alignItems: 'center', marginVertical: spacing.sm },

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Valeo Companion handbook</title>
-<meta name="claude:search" content="Engineering handbook for the Valeo Companion bare React Native app, organised in tabs. Covers project setup and architecture with a layer diagram and folder map, the planned wearable device integration, the screens mapped from the product slides, and a progress log. Reads like a technical design doc or project wiki.">
+<meta name="claude:search" content="Engineering handbook for the Valeo Companion bare React Native app, organised in tabs. Covers project setup and architecture with a layer diagram and folder map, the wearable device integration, the realtime Gemini Live voice assistant, the screens mapped from the product slides, and a progress log. Reads like a technical design doc or project wiki.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
 <style>
@@ -77,6 +77,7 @@ hr{border:0;border-top:1px solid var(--rule);margin:clamp(24px,4vw,44px) 0}
     <nav role="tablist" aria-label="Sections">
       <button role="tab" id="t-architecture" aria-controls="architecture" aria-selected="true">Setup and architecture</button>
       <button role="tab" id="t-devices" aria-controls="devices" aria-selected="false">Device integration</button>
+      <button role="tab" id="t-voice" aria-controls="voice" aria-selected="false">Voice assistant</button>
       <button role="tab" id="t-screens" aria-controls="screens" aria-selected="false">Screens and UI</button>
       <button role="tab" id="t-log" aria-controls="log" aria-selected="false">Progress log</button>
     </nav>
@@ -277,6 +278,69 @@ override fun getSomething(dayOffset: Double, promise: Promise) =
   </div></div>
 </section>
 
+<!-- ================= VOICE ================= -->
+<section role="tabpanel" id="voice" aria-labelledby="t-voice">
+  <div class="band"><div class="wrap">
+    <h1>BioTwin answers out loud through Gemini Live, behind a Node gateway</h1>
+    <p class="lead">A realtime voice conversation like ChatGPT voice mode. The phone streams microphone audio over one WebSocket to <code>valeo-voice-server</code>, which holds the Gemini key and runs a Gemini Live session per phone. Gemini handles speech in, speech out, turn detection and barge-in natively; there is no separate speech-to-text or text-to-speech step.</p>
+    <div class="flow"><span>Mic · 16 kHz PCM16</span><em>→</em><span>WebSocket (binary)</span><em>→</em><span>valeo-voice-server</span><em>→</em><span>Gemini Live <code>gemini-live-1</code></span><em>→</em><span>Voice · 24 kHz PCM16</span><em>→</em><span>Speaker</span></div>
+    <p class="cap">Text frames carry JSON control events (session.start, user.transcript, assistant.transcript, assistant.interrupted, …). The full protocol and its mapping to Gemini Live messages is in <code>valeo-voice-server/README.md</code>.</p>
+
+    <div class="cols" style="margin-top:28px">
+      <div class="panel">
+        <h3>Run the demo (Android over USB)</h3>
+        <ul class="rules">
+          <li><code>cd ../valeo-voice-server &amp;&amp; npm start</code>. Needs <code>GEMINI_API_KEY</code> in <code>.env</code>, which is never committed.</li>
+          <li><code>npx react-native start --port 8082</code></li>
+          <li><code>npm run phone</code> forwards ports 8082, 9090 and 8787 and launches the app. With two devices attached, prefix <code>ANDROID_SERIAL=&lt;serial&gt;</code>.</li>
+          <li>In the app: BioTwin tab → Talk to your BioTwin → Start conversation.</li>
+          <li>Phone on Wi-Fi instead: set <code>VOICE_SERVER_URL</code> in <code>src/modules/voice/config.ts</code> to the LAN URL the server prints.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Where things live</h3>
+        <ul class="rules">
+          <li><code>src/modules/voice/</code>: screen, orb, controls, transcript, <code>useVoiceSession</code>, plus <code>VoiceSessionManager</code> (reconnect, mute, interrupt) and <code>VoiceEventHandler</code> (pure turn and state logic, unit tested).</li>
+          <li>Native audio is the app-local TurboModule <code>VoiceAudio</code>. Capture is AudioRecord on VOICE_COMMUNICATION, which gives hardware echo cancellation, so the assistant's own voice doesn't interrupt it. Playback is a streaming AudioTrack with a bounded 30 s queue and an instant flush.</li>
+          <li>The backend is a separate project, <code>../valeo-voice-server</code> (Express, ws, <code>@google/genai</code> 3.x). Mock data for Omar is in <code>src/data/mockTwin.json</code>.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2 style="margin-top:32px">What has been verified</h2>
+    <div class="steps">
+      <div class="step"><i>1</i><div><b>Spoken question → spoken answer with mock data</b><p>A real Gemini round-trip from the protocol test client: first audio about 0.4 s after a typed question; a spoken question was transcribed correctly and answered with sleep 7h 42m and score 88.</p></div><span class="st done">Verified</span></div>
+      <div class="step"><i>2</i><div><b>Second question in the same session</b><p>Answered 8,240 steps with the earlier context kept.</p></div><span class="st done">Verified</span></div>
+      <div class="step"><i>3</i><div><b>Barge-in by voice, and tap-to-interrupt</b><p>Gemini cut the answer 175 ms after the user started talking. A tap drops the rest of the answer on the server and flushes playback.</p></div><span class="st done">Verified</span></div>
+      <div class="step"><i>4</i><div><b>App on the Android emulator</b><p>Permission prompt, connect, listening, mic streaming (16 kHz VOICE_COMMUNICATION, 10 frames/s), End releases the mic, and automatic reconnect after a server restart (back 50 ms after the server returned).</p></div><span class="st done">Verified</span></div>
+      <div class="step"><i>5</i><div><b>Full conversation on a physical phone</b><p>Installed on the OPPO (Android 14). Hearing the assistant through the speaker and barge-in with echo cancellation still need a person to talk to it.</p></div><span class="st next">To test</span></div>
+      <div class="step"><i>6</i><div><b>iOS</b><p>No Swift audio module yet; the screen shows "Voice audio is not available in this build" there.</p></div><span class="st next">Not built</span></div>
+    </div>
+
+    <hr>
+    <div class="cols">
+      <div class="panel">
+        <h3>Gotchas</h3>
+        <ul class="rules">
+          <li><code>@google/genai</code> 3.x defaults to API <code>v1</code>, but Live needs <code>v1beta</code>; without it you get a 404. The server pins it.</li>
+          <li><code>live.connect()</code> resolves only after <code>setupComplete</code> and rejects if setup fails. A second "ready" promise caused an unhandled rejection that crashed the server.</li>
+          <li>The Android emulator's virtual mic sometimes emits a perfect 220 Hz full-scale tone after the audio route reopens. Judge audio quality on a real phone.</li>
+          <li>uiautomator can't dump the voice screen because the orb animates forever. Tap by coordinates.</li>
+          <li>react-native-svg scopes gradient ids to each <code>&lt;Svg&gt;</code> root on Android. Referencing a gradient from another root renders black.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Diagnostics</h3>
+        <ul class="rules">
+          <li>The server logs <code>mic in: N frames, peak level</code> every 5 s per connection and flags silence. That is the first thing to check if "it can't hear me".</li>
+          <li><code>DEBUG_RECORD_MIC=1</code> saves what the server received to <code>out/</code> as a WAV.</li>
+          <li><code>npm run smoke -- --say "..."</code> in the server project runs a whole conversation without the phone.</li>
+        </ul>
+      </div>
+    </div>
+  </div></div>
+</section>
+
 <!-- ================= SCREENS ================= -->
 <section role="tabpanel" id="screens" aria-labelledby="t-screens">
   <div class="band"><div class="wrap">
@@ -297,7 +361,7 @@ override fun getSomething(dayOffset: Double, promise: Promise) =
         <h3>Pushed over the tabs</h3>
         <ul class="rules">
           <li><b>Chat</b> (slide 4): grounded answer, deep-sleep chart, bookable blood test and coach cards.</li>
-          <li><b>Live voice</b> (slide 4): orb, streamed captions, camera, captions, mic and end controls. No audio yet.</li>
+          <li><b>Live voice</b> (slide 4): real voice conversation with Gemini Live, a glowing orb that reacts to the voice, live captions, mute and end. Opens from “Talk to your BioTwin” on the BioTwin tab and from the mic in Chat. See the Voice assistant tab.</li>
           <li><b>Pair your watch</b> (not in slides): Bluetooth scan and pairing sheet in the same style as Checkout.</li>
           <li><b>Checkout</b> (slide 4): employer co-pay sheet. No payment provider; Pay only confirms.</li>
           <li><b>Protocol path</b> (slide 5): day nodes, Start card, reward chest, coach node; Start updates streak and points.</li>
@@ -323,6 +387,25 @@ override fun getSomething(dayOffset: Double, promise: Promise) =
     <h1>Progress log</h1>
     <p class="lead">Newest first. Each working session adds an entry.</p>
     <div style="margin-top:28px">
+      <div class="log">
+        <p><time>21 Dec 2026</time> · Onboarding photos and the question set</p>
+        <ul class="rules">
+          <li>Welcome, Connect and Face scan now use the photos from slide 2 (the portrait, the ring and band, the face), cropped from the deck into <code>src/assets/onboarding/</code>. The portrait's fades are baked into the image, because SVG gradients with opacity draw unreliably on Android.</li>
+          <li>Questions is now a set of 10 on one screen (“Question 4 of 10”). Back goes to the previous question, Continue stays off until you answer, and the last one is multi-select with “None of these”.</li>
+          <li>Each question can show what the wearables already say: wake-up dots per night or a 7-day bar chart. The questions are dummy data in <code>src/data/questionnaire.ts</code>.</li>
+        </ul>
+      </div>
+      <div class="log">
+        <p><time>17 Dec 2026</time> · BioTwin voice assistant (Gemini Live)</p>
+        <ul class="rules">
+          <li>New backend project <code>valeo-voice-server</code>: Express and a WebSocket gateway, with one Gemini Live session per phone (<code>gemini-live-1</code>, configurable). Mock BioTwin data for Omar goes into the system instruction. The API key stays on the server and is redacted from logs and errors.</li>
+          <li>New <code>src/modules/voice</code>: <code>VoiceScreen</code> (replaces the old mock in ask-twin), orb, controls, transcript, <code>useVoiceSession</code>, session manager, event handler and socket client. A “Talk to your BioTwin” card on the BioTwin tab opens it.</li>
+          <li>New Android TurboModule <code>VoiceAudio</code>: mic capture with echo cancellation, streamed playback with a bounded queue and instant flush. Codegen <code>jsSrcsDir</code> widened to <code>src</code>. Added the RECORD_AUDIO and MODIFY_AUDIO_SETTINGS permissions.</li>
+          <li>Verified against real Gemini: spoken questions, follow-up questions, barge-in by voice and tap-to-interrupt. Verified in the app on the emulator: permission, connect, mic streaming, End and automatic reconnect. 8 new unit tests; 20 pass in total.</li>
+          <li>Fixed during testing: a server crash on an invalid key (unhandled rejection), a black orb in the error state (SVG gradient scope) and a too-short reconnect window (now about 12 s).</li>
+          <li>Open: talk to it on the OPPO phone, iOS audio module, and the brief's RN 0.72.5 assumption (the app is on 0.89.1).</li>
+        </ul>
+      </div>
       <div class="log">
         <p><time>16 Dec 2026</time> · Three tabs</p>
         <ul class="rules">
@@ -423,7 +506,7 @@ override fun getSomething(dayOffset: Double, promise: Promise) =
   ];
   document.getElementById('tabs').innerHTML = tabs.map((t,i)=>`<div class="step"><i>${i+1}</i><div><b>${t[0]}</b> <span class="cap">${t[1]}</span><p>${t[2]}</p><p><code>src/features/${t[3]}</code></p></div><span class="st done">Built</span></div>`).join('');
 
-  const ids = ['architecture','devices','screens','log'];
+  const ids = ['architecture','devices','voice','screens','log'];
   const show = id => {
     if (!ids.includes(id)) id = 'architecture';
     for (const k of ids) {

@@ -163,19 +163,3 @@ export const wearables = [
     icon: 'spark' as IconName,
   },
 ];
-
-export const sleepQuestion = {
-  title: 'How has your sleep felt this month?',
-  evidence: {
-    label: 'From your ring · last 7 nights',
-    value: '3.1 wake-ups a night',
-  },
-  wakeUps: [3, 2, 4, 3, 2, 4, 3],
-  days: ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
-  options: [
-    'Restful most nights',
-    'I wake up during the night',
-    'Too short, work runs late',
-    'Hard to fall asleep',
-  ],
-};
