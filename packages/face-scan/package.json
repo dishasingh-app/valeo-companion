@@ -1,0 +1,32 @@
+{
+  "name": "@valeo/face-scan",
+  "version": "0.1.0",
+  "description": "On-device face scan: heart rate and breathing rate from the front camera (rPPG). No video leaves the phone.",
+  "private": true,
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "react-native": "src/index.ts",
+  "files": [
+    "src",
+    "cpp",
+    "android",
+    "!android/build",
+    "!android/.cxx",
+    "react-native.config.js"
+  ],
+  "scripts": {
+    "test:core": "sh cpp/run-tests.sh"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-native": "*"
+  },
+  "codegenConfig": {
+    "name": "FaceScanSpec",
+    "type": "all",
+    "jsSrcsDir": "src/specs",
+    "android": {
+      "javaPackageName": "com.valeo.facescan"
+    }
+  }
+}

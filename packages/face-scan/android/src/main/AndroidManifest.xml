@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Merged into the host app. The app still asks the user at runtime
+       (FaceScan.requestCameraPermission) before starting a scan. -->
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-feature android:name="android.hardware.camera.front" android:required="false" />
+</manifest>

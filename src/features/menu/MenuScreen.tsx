@@ -8,8 +8,12 @@ import { colors, radius, spacing } from '../../theme';
 import { useAppState } from '../../state/AppState';
 import { useWatchStatus } from '../watch/useWatchData';
 import { APP_BUILD, APP_NAME, APP_VERSION } from '../../config/app';
+import { FaceScan } from '@valeo/face-scan';
 
 const BLANK = '–';
+
+// Proves the JS → Kotlin → C++ path of the face-scan module. null on iOS.
+const faceScanInfo = FaceScan.isAvailable() ? FaceScan.getInfo() : null;
 
 type Row = {
   icon: IconName;
@@ -158,6 +162,12 @@ export function MenuScreen() {
             <T v="small" color={colors.inkFaint}>
               Version {APP_VERSION} (build {APP_BUILD})
             </T>
+            {faceScanInfo ? (
+              <T v="small" color={colors.inkFaint}>
+                Face scan core {faceScanInfo.coreVersion} (
+                {faceScanInfo.algorithm})
+              </T>
+            ) : null}
           </View>
         </ScrollView>
       </SafeAreaView>

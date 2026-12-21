@@ -1,0 +1,59 @@
+// Android library for @valeo/face-scan. Autolinked into the host app.
+// Kotlin + the RN Gradle plugin (codegen) + CMake for the C++ core.
+
+def safeExtGet(name, fallback) {
+  rootProject.ext.has(name) ? rootProject.ext.get(name) : fallback
+}
+
+apply plugin: "com.android.library"
+apply plugin: "org.jetbrains.kotlin.android"
+apply plugin: "com.facebook.react"
+
+react {
+  libraryName = "FaceScanSpec"
+  codegenJavaPackageName = "com.valeo.facescan"
+}
+
+android {
+  namespace "com.valeo.facescan"
+  compileSdk safeExtGet("compileSdkVersion", 37)
+  ndkVersion safeExtGet("ndkVersion", "28.2.13676358")
+
+  defaultConfig {
+    minSdkVersion safeExtGet("minSdkVersion", 24)
+    ndk {
+      // Same CPU types as the app (gradle.properties / -PreactNativeArchitectures).
+      def archs = project.findProperty("reactNativeArchitectures")
+      abiFilters(*(archs ? archs.split(",") : ["armeabi-v7a", "arm64-v8a", "x86", "x86_64"]))
+    }
+    externalNativeBuild {
+      cmake {
+        arguments "-DANDROID_STL=c++_shared"
+      }
+    }
+  }
+
+  externalNativeBuild {
+    cmake {
+      path "src/main/cpp/CMakeLists.txt"
+      version "3.22.1"
+    }
+  }
+}
+
+def cameraxVersion = "1.7.0"
+
+dependencies {
+  implementation("com.facebook.react:react-android")
+
+  // Front camera: preview + per-frame analysis, Camera2 controls for
+  // exposure / white-balance lock and frame rate.
+  implementation("androidx.camera:camera-core:$cameraxVersion")
+  implementation("androidx.camera:camera-camera2:$cameraxVersion")
+  implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
+  implementation("androidx.camera:camera-view:$cameraxVersion")
+
+  // Face landmarks (478 points). Model: src/main/assets/face_landmarker.task
+  // 1.2.3 is the newest release that still supports minSdk 24 (1.3.0+ need 28).
+  implementation("com.google.mediapipe:tasks-vision:1.2.3")
+}
