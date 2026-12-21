@@ -22,6 +22,13 @@ import { useAppState } from '../../state/AppState';
 import { getProvider } from '../../devices';
 import { colors, radius, spacing } from '../../theme';
 import { sleepQuestion, twin, user, wearables } from '../../data/sample';
+import {
+  FaceScan,
+  FaceScanView,
+  type QualityIssue,
+  type ScanProgress,
+  type ScanResult,
+} from '@valeo/face-scan';
 
 type P<K extends keyof OnboardingStackParamList> = NativeStackScreenProps<
   OnboardingStackParamList,
@@ -204,27 +211,97 @@ export function ConnectDeviceScreen({ navigation }: P<'ConnectDevice'>) {
   );
 }
 
-// 3 · Face scan (camera + vitals SDK to come; progress is simulated)
+// 3 · Face scan: front camera, on-device only (@valeo/face-scan).
+const QUALITY_HINT: Record<QualityIssue, string> = {
+  noFace: 'Centre your face in the frame',
+  tooDark: 'Move to brighter light',
+  moving: 'Hold still',
+  lowSignal: 'Hold still in good light',
+};
+
+type ScanPhase = 'ready' | 'scanning' | 'done' | 'denied' | 'failed';
+
 export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
-  const [pct, setPct] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setPct(p => (p >= 100 ? 100 : p + 2)), 120);
-    return () => clearInterval(t);
-  }, []);
-  const done = pct >= 100;
+  const { setLastScan } = useAppState();
+  const [phase, setPhase] = useState<ScanPhase>('ready');
+  const [progress, setProgress] = useState<ScanProgress | null>(null);
+  const [issue, setIssue] = useState<QualityIssue | null>(null);
+  const [result, setResult] = useState<ScanResult | null>(null);
+
+  // Leaving the screen stops the camera.
+  useEffect(
+    () =>
+      navigation.addListener('blur', () =>
+        setPhase(p => (p === 'scanning' ? 'ready' : p)),
+      ),
+    [navigation],
+  );
+
+  const start = async () => {
+    const ok = await FaceScan.requestCameraPermission();
+    if (!ok) {
+      setPhase('denied');
+      return;
+    }
+    setProgress(null);
+    setIssue(null);
+    setResult(null);
+    setPhase('scanning');
+  };
+
+  const onResult = (r: ScanResult) => {
+    setResult(r);
+    setLastScan(r);
+    setPhase('done');
+  };
+
+  const pct = Math.round((progress?.pct ?? 0) * 100);
+  const hr = result?.heartRate?.value ?? progress?.heartRate;
+  const rr = result?.respiratoryRate?.value;
+  const clear = phase === 'done' && result?.heartRate != null;
+
+  const status =
+    phase === 'ready'
+      ? 'Sit still, face the camera, in good light'
+      : phase === 'denied'
+      ? 'Camera access is needed for the scan'
+      : phase === 'failed'
+      ? 'The camera could not start'
+      : phase === 'done'
+      ? clear
+        ? 'Scan complete'
+        : 'No clear reading, try again in better light'
+      : issue
+      ? QUALITY_HINT[issue]
+      : 'Hold still';
 
   return (
     <Screen edges={['top', 'bottom']}>
       <StepHeader step={2} onBack={navigation.goBack} />
       <T v="title">A 30-second face scan</T>
       <T color={colors.inkMuted} style={s.sub}>
-        Your camera reads heart rate, HRV and stress from blood flow under the
-        skin.
+        Your camera reads heart rate and breathing from tiny colour changes in
+        your skin. Nothing is recorded and the video never leaves your phone.
       </T>
 
       <View style={s.scan}>
         <Backdrop id="scan-bg" stops={['#2A2622', '#1A1715', '#0C0B0A']} />
-        <Svg width="70%" height="70%" viewBox="0 0 100 100">
+        <FaceScanView
+          style={StyleSheet.absoluteFill}
+          active={phase === 'scanning'}
+          durationSec={30}
+          debugOverlay={__DEV__}
+          onProgress={setProgress}
+          onQuality={setIssue}
+          onResult={onResult}
+          onError={() => setPhase('failed')}
+        />
+        <Svg
+          width="70%"
+          height="70%"
+          viewBox="0 0 100 100"
+          pointerEvents="none"
+        >
           {[
             'M5 22 V5 H22',
             'M78 5 H95 V22',
@@ -240,16 +317,15 @@ export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
             />
           ))}
         </Svg>
-        <View style={s.scanStats}>
+        <View style={s.scanStats} pointerEvents="none">
           {[
-            ['Heart rate', '72', 'bpm'],
-            ['HRV', '41', 'ms'],
-            ['Skin age', '31', 'yrs'],
-          ].map(([k, v, u], i) => (
+            ['Heart rate', hr, 'bpm'] as const,
+            ['Breathing', rr, '/min'] as const,
+          ].map(([k, v, u]) => (
             <View key={k} style={s.scanStat}>
               <Label>{k}</Label>
               <T v="heading">
-                {pct > 25 + i * 20 ? v : '–'}
+                {v != null ? Math.round(v) : '–'}
                 <T v="small" color={colors.inkMuted}>{` ${u}`}</T>
               </T>
             </View>
@@ -260,7 +336,7 @@ export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
       <View style={s.scanProgress}>
         <View style={s.between}>
           <T v="small" color={colors.inkMuted}>
-            {done ? 'Scan complete' : 'Hold still in good light'}
+            {status}
           </T>
           <T v="small" color={colors.inkMuted}>{`${pct}%`}</T>
         </View>
@@ -268,10 +344,33 @@ export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
       </View>
 
       <Footer>
-        <PrimaryButton
-          label="Continue"
-          onPress={() => navigation.navigate('Questionnaire')}
-        />
+        {phase === 'done' && clear ? (
+          <PrimaryButton
+            label="Continue"
+            onPress={() => navigation.navigate('Questionnaire')}
+          />
+        ) : (
+          <>
+            <PrimaryButton
+              label={
+                phase === 'scanning'
+                  ? 'Scanning…'
+                  : phase === 'ready'
+                  ? 'Start scan'
+                  : 'Try again'
+              }
+              onPress={phase === 'scanning' ? () => {} : start}
+            />
+            <Pressable
+              onPress={() => navigation.navigate('Questionnaire')}
+              style={s.skip}
+            >
+              <T v="small" color={colors.inkMuted}>
+                Skip for now
+              </T>
+            </Pressable>
+          </>
+        )}
       </Footer>
     </Screen>
   );
@@ -578,6 +677,7 @@ const s = StyleSheet.create({
     gap: 2,
   },
   scanProgress: { gap: 8, marginTop: spacing.md },
+  skip: { alignSelf: 'center', paddingVertical: 10 },
 
   evidence: { marginTop: spacing.md, gap: spacing.md },
   wakeRow: { flexDirection: 'row', justifyContent: 'space-between' },
