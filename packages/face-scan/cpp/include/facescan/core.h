@@ -15,7 +15,7 @@ namespace facescan {
 /** Version of the core; bump when results can change for the same input. */
 const char* version();
 
-/** Name of the algorithm the core runs. "none" until POS lands (step 6). */
+/** Name of the algorithm the core runs ("pos-v1"). */
 const char* algorithm();
 
 struct Sample {
@@ -37,8 +37,9 @@ struct ScanResult {
   double frameRate = 0;
   Vital heartRate;
   Vital respiratoryRate;
-  double snr = 0;
-  double usableSeconds = 0;
+  double snr = 0;             // heart-rate SNR in dB (de Haan & Jeanne 2013)
+  double usableSeconds = 0;   // durationSec minus frame gaps > 0.5 s
+  double respiratorySnr = 0;  // breathing-band SNR in dB (added in 0.2.0)
 };
 
 /** One scan. Not thread-safe: call from one thread at a time. */

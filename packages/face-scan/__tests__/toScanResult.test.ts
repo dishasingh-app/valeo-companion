@@ -1,4 +1,4 @@
-import { toScanResult } from '../src';
+import { toScanResult } from '../src/result';
 import type { NativeScanResult } from '../src/specs/NativeFaceScan';
 
 const base: NativeScanResult = {

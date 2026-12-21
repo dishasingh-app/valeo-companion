@@ -35,6 +35,21 @@ export interface TraceSample {
   b: number;
 }
 
+export interface ScanProgress {
+  /** 0..1 of the usable seconds needed. */
+  pct: number;
+  /** Usable seconds so far (frames with a face, still, in good light). */
+  elapsedSec: number;
+  /** Interim heart rate, once the core has one. */
+  heartRate?: number;
+}
+
+export interface ScanError {
+  // E_PERMISSION | E_NO_ACTIVITY | E_CAMERA | E_MODEL | E_UNSUPPORTED
+  code: string;
+  message: string;
+}
+
 export interface CoreInfo {
   coreVersion: string;
   algorithm: string;

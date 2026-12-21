@@ -4,39 +4,14 @@
 // shapes stay internal (specs/), so the API can stay stable while the native
 // side changes.
 
-import NativeFaceScan, { type NativeScanResult } from './specs/NativeFaceScan';
+import { PermissionsAndroid, Platform } from 'react-native';
+import NativeFaceScan from './specs/NativeFaceScan';
+import { toScanResult } from './result';
 import type { CoreInfo, ScanResult, TraceSample } from './types';
 
 export * from './types';
-
-/** Converts the core's flat result into the public ScanResult. */
-export function toScanResult(
-  n: NativeScanResult,
-  algorithm: string,
-): ScanResult {
-  const issues: ScanResult['quality']['issues'] = [];
-  if (!n.heartRateValid && n.frames > 0) issues.push('lowSignal');
-  return {
-    heartRate: n.heartRateValid
-      ? { value: n.heartRateBpm, confidence: n.heartRateConfidence }
-      : undefined,
-    respiratoryRate: n.respiratoryRateValid
-      ? {
-          value: n.respiratoryRateBrpm,
-          confidence: n.respiratoryRateConfidence,
-        }
-      : undefined,
-    quality: {
-      snr: n.snr,
-      usableSeconds: n.usableSeconds,
-      frameRate: n.frameRate,
-      frames: n.frames,
-      issues,
-    },
-    durationSec: n.durationSec,
-    algorithm,
-  };
-}
+export { toScanResult } from './result';
+export { FaceScanView, type FaceScanViewProps } from './FaceScanView';
 
 function native() {
   if (!NativeFaceScan) {
@@ -55,6 +30,18 @@ export const FaceScan = {
 
   getInfo(): CoreInfo {
     return native().getInfo();
+  },
+
+  /**
+   * Asks for the camera if needed. The host app calls this before setting
+   * FaceScanView active; it should explain why first (consent).
+   */
+  async requestCameraPermission(): Promise<boolean> {
+    if (Platform.OS !== 'android') return false;
+    const camera = PermissionsAndroid.PERMISSIONS.CAMERA;
+    if (await PermissionsAndroid.check(camera)) return true;
+    const answer = await PermissionsAndroid.request(camera);
+    return answer === PermissionsAndroid.RESULTS.GRANTED;
   },
 
   /** Runs the native core on a recorded trace (replay, tests). */

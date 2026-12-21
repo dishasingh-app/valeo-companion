@@ -23,7 +23,7 @@
   },
   "codegenConfig": {
     "name": "FaceScanSpec",
-    "type": "modules",
+    "type": "all",
     "jsSrcsDir": "src/specs",
     "android": {
       "javaPackageName": "com.valeo.facescan"
