@@ -16,7 +16,27 @@ Gradle loads it with `implementation(files("libs/qc_sdk.aar"))`, so the Android 
 
 Realtime voice-to-voice with the BioTwin: **BioTwin tab → Talk to your BioTwin**. The screen is reached through the `Voice` route.
 
-The app streams mic audio over a WebSocket to the separate backend, **`../valeo-voice-server`**. That server holds the Gemini key and runs the Gemini Live session (see its README).
+The app streams mic audio over a WebSocket to a separate backend, [`valeo-voice-server`](https://github.com/dishasingh-app/valeo-voice-server) (private). That server holds the Gemini key and runs the Gemini Live session. `src/modules/voice/config.ts` picks the server:
+
+| Build | Voice server |
+|---|---|
+| Release | Deployed on Render: `wss://valeo-voice-server.onrender.com/voice` |
+| Debug | Local: `ws://localhost:8787/voice` (set `USE_DEPLOYED = true` to use Render instead) |
+
+### Release APK (no local server needed)
+
+```sh
+nvm use                        # Node 22
+npm ci
+cd android && ./gradlew assembleRelease
+# -> android/app/build/outputs/apk/release/app-release.apk (all ABIs, installs on any phone)
+```
+
+To install straight onto a connected device or emulator: `npm run android -- --mode release`. Add `--active-arch-only` for a much smaller APK; it is needed on emulators that are short of storage (otherwise INSTALL_FAILED_INSUFFICIENT_STORAGE).
+
+The release build is signed with the shared `debug.keystore`. That's fine for sideloading but not for the Play Store. The Render free plan sleeps after 15 minutes idle, so the first voice session after that takes about a minute; open `https://valeo-voice-server.onrender.com/health` to wake it.
+
+### Debug build with a local server
 
 Run the demo on an Android phone over USB:
 
@@ -46,7 +66,7 @@ Native audio is an app-local TurboModule (spec `src/modules/voice/native/NativeV
 
 ## Toolchain
 
-- Node 22 (`.nvmrc`), JDK 17
+- Node 22 (`.nvmrc`), JDK 17. Metro crashes on Node 20 (`Promise.withResolvers is not a function`), so run `nvm use` first.
 - Metro runs on port 8082: `npx react-native start --port 8082`
 - Phone over USB: `npm run phone` (sets up `adb reverse` for Metro and Reactotron, then restarts the app)
 
