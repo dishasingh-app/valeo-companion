@@ -1,6 +1,7 @@
 package com.valeo.facescan
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
@@ -35,6 +36,7 @@ import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executor
@@ -61,8 +63,19 @@ class FaceScanPipeline(
   private val listener: Listener,
 ) {
 
+  /**
+   * Interim readings during a scan: the core's current best guesses (0 while
+   * none) and whether each passes the same quality check as the final result.
+   */
+  data class Live(
+    val bpm: Double = 0.0,
+    val bpmValid: Boolean = false,
+    val brpm: Double = 0.0,
+    val brpmValid: Boolean = false,
+  )
+
   interface Listener {
-    fun onProgress(pct: Double, usableSec: Double, bpm: Double)
+    fun onProgress(pct: Double, usableSec: Double, live: Live)
     /** "ok" | "noFace" | "tooDark" | "moving"; only on change. */
     fun onQuality(issue: String)
     fun onResult(result: FaceScanCore.Result)
@@ -91,6 +104,9 @@ class FaceScanPipeline(
   private var lastFrameMs = -1L
   // Exposure set-up: meter on the face, then lock once it has settled.
   @Volatile private var aeState: Int? = null // written by the camera's capture callback
+  // Latest camera settings, for the development trace:
+  // "exposure ns;iso;aeState;awbState;awb gains r/g/b".
+  @Volatile private var camInfo = ""
   private var faceSinceT = -1.0
   private var meteredAtT = -1.0
   private var lockedAtT = -1.0
@@ -99,17 +115,22 @@ class FaceScanPipeline(
   private var lastGoodT = -1.0
   private var usableSec = 0.0
   private var lastIssue = ""
-  private var motion = 0.0
-  private var lastNose: SkinRegions.Point? = null
+  // Recent (t, smoothed nose x, y), spanning about MOTION_WINDOW_SEC.
+  private val noseHistory = ArrayDeque<Triple<Double, Float, Float>>()
+  private val motionSamples = ArrayList<Double>() // per counted frame, for the log
   private var lastProgressAt = 0L
   private var lastBpmAt = 0L
-  private var bpm = 0.0
+  private var live = Live()
   private var startedAtMs = 0L
   private var finished = false
   // Per-scan counters for the summary log line.
   private val issueCounts = mutableMapOf<String, Int>()
   private var analysedFrames = 0
   private var skinFractionSum = 0.0
+  // Development only (debuggable builds): every counted frame's colours, so
+  // a scan can be replayed through the core on a laptop. Numbers only, no image.
+  private val recordTrace = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+  private val trace = StringBuilder()
 
   fun start() {
     running = true
@@ -195,9 +216,14 @@ class FaceScanPipeline(
   /**
    * Frame rate + auto-exposure state reporting.
    *
-   * 24-30 fps rather than a fixed 30: a fixed 30 caps each exposure at 1/30 s,
-   * so indoors the camera adds sensor gain instead, giving a darker, grainier
-   * face. The core resamples, so a varying frame rate is fine.
+   * 15-30 fps rather than a fixed 30: the frame rate caps each exposure
+   * (1/30 s at 30 fps), so indoors the camera adds sensor gain instead, and
+   * sensor noise is as large as the pulse. Measured on a Motorola Edge 50 in
+   * a dim room: 24-30 fps ran at 25 fps, 40 ms, ISO 3700-5100, and the pulse
+   * did not clear the noise. 15 fps allows 66 ms (1.6x the light). Pulse
+   * needs ~8 samples/s (3.5 Hz max), analysis only keeps ~20 fps anyway, and
+   * in good light the camera still runs at 30. The core resamples, so a
+   * varying frame rate is fine.
    */
   private fun configureCamera() {
     val cam = camera ?: return
@@ -207,6 +233,11 @@ class FaceScanPipeline(
     fpsInfo = "${range ?: "default"} of ${ranges?.joinToString() ?: "?"}"
     cam.cameraControl.applyCamera2InteropAsync {
       if (range != null) setCaptureRequestOption(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
+      // Camera2 interop options belong to the camera, which outlives a scan:
+      // without this, the previous scan's exposure/white-balance lock stays
+      // on and every later scan keeps the first scan's settings.
+      setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false)
+      setCaptureRequestOption(CaptureRequest.CONTROL_AWB_LOCK, false)
       setRepeatingCaptureCallback(
         DIRECT,
         object : CameraCaptureSession.CaptureCallback() {
@@ -216,6 +247,16 @@ class FaceScanPipeline(
             result: TotalCaptureResult,
           ) {
             aeState = result.get(CaptureResult.CONTROL_AE_STATE)
+            if (recordTrace) {
+              val gains = result.get(CaptureResult.COLOR_CORRECTION_GAINS)
+              camInfo = "%d;%d;%s;%s;%s".format(
+                result.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: -1L,
+                result.get(CaptureResult.SENSOR_SENSITIVITY) ?: -1,
+                aeState?.toString() ?: "",
+                result.get(CaptureResult.CONTROL_AWB_STATE)?.toString() ?: "",
+                gains?.let { "%.3f/%.3f/%.3f".format(it.red, (it.greenEven + it.greenOdd) / 2, it.blue) } ?: "",
+              )
+            }
           }
         },
       )
@@ -288,13 +329,15 @@ class FaceScanPipeline(
       skin.measure(frame, points.map { SkinRegions.Point(it.x(), it.y()) })
     }
 
+    val motion = if (m != null) updateMotion(m, t) else 0.0
     val issue = when {
       m == null -> "noFace"
       m.brightness < MIN_BRIGHTNESS -> "tooDark"
-      updateMotion(m) > MAX_MOTION -> "moving"
+      motion > MAX_MOTION -> "moving"
       else -> "ok"
     }
-    if (m == null) lastNose = null
+    if (face == null) skin.reset()
+    if (m == null) noseHistory.clear()
     if (issue != lastIssue) {
       lastIssue = issue
       listener.onQuality(issue)
@@ -311,7 +354,11 @@ class FaceScanPipeline(
 
     analysedFrames++
     issueCounts[issue] = (issueCounts[issue] ?: 0) + 1
-    if (m != null) skinFractionSum += m.skinFraction
+    if (m != null) {
+      skinFractionSum += m.skinFraction
+      motionSamples.add(motion)
+    }
+    if (recordTrace) appendTrace(t, issue, motion, m)
 
     if (issue == "ok" && m != null) {
       core.addSample(t, m.r, m.g, m.b)
@@ -326,11 +373,19 @@ class FaceScanPipeline(
     if (now - lastBpmAt >= 1000 && usableSec >= 5) {
       lastBpmAt = now
       val r = core.result()
-      bpm = if (r.heartRateValid) r.heartRateBpm else 0.0
+      // Breathing is slow (6-30 /min): before ~10 s there are too few breaths
+      // for even a rough guess.
+      val rr = usableSec >= MIN_LIVE_RR_SEC
+      live = Live(
+        bpm = r.heartRateBpm,
+        bpmValid = r.heartRateValid,
+        brpm = if (rr) r.respiratoryRateBrpm else 0.0,
+        brpmValid = rr && r.respiratoryRateValid,
+      )
     }
     if (now - lastProgressAt >= 200) {
       lastProgressAt = now
-      listener.onProgress(min(1.0, usableSec / durationSec), usableSec, bpm)
+      listener.onProgress(min(1.0, usableSec / durationSec), usableSec, live)
     }
 
     val timedOut = now - startedAtMs > (durationSec * 3 + 10) * 1000L
@@ -338,7 +393,8 @@ class FaceScanPipeline(
       finished = true
       val r = core.result()
       logSummary(r, now, timedOut)
-      listener.onProgress(min(1.0, usableSec / durationSec), usableSec, bpm)
+      if (recordTrace) saveTrace()
+      listener.onProgress(min(1.0, usableSec / durationSec), usableSec, live)
       listener.onResult(r)
     }
   }
@@ -417,16 +473,63 @@ class FaceScanPipeline(
     Log.i(TAG, "exposure: $lockInfo; fps range $fpsInfo")
     val faces = analysedFrames - (issueCounts["noFace"] ?: 0)
     if (faces > 0) Log.i(TAG, "skin filter kept %.0f%% of box pixels on average".format(100 * skinFractionSum / faces))
+    Log.i(
+      TAG,
+      "head speed (face widths/s): median %.3f, p90 %.3f, max %.3f; limit %.2f".format(
+        percentile(motionSamples, 0.5), percentile(motionSamples, 0.9),
+        motionSamples.maxOrNull() ?: 0.0, MAX_MOTION,
+      ),
+    )
   }
 
-  /** Nose movement per frame, in face widths, smoothed. */
-  private fun updateMotion(m: SkinRegions.Measurement): Double {
-    val prev = lastNose
-    lastNose = m.nose
-    if (prev == null) return 0.0
-    val step = hypot((m.nose.x - prev.x).toDouble(), (m.nose.y - prev.y).toDouble()) / m.faceWidth
-    motion = motion * 0.7 + step * 0.3
-    return motion
+  /**
+   * Head speed in face widths per second: how far the (smoothed) nose moved
+   * over the last ~[MOTION_WINDOW_SEC]. Measured over a window rather than
+   * frame to frame, because per-frame landmark jitter on a still face is
+   * about as large as a slow real move, while over a third of a second
+   * jitter cancels out and real movement adds up. Per second, so it does not
+   * depend on the frame rate.
+   */
+  private fun updateMotion(m: SkinRegions.Measurement, t: Double): Double {
+    noseHistory.addLast(Triple(t, m.nose.x, m.nose.y))
+    while (noseHistory.size > 2 && t - noseHistory[1].first >= MOTION_WINDOW_SEC) noseHistory.removeFirst()
+    val (t0, x0, y0) = noseHistory.first()
+    val dt = t - t0
+    if (dt < MOTION_WINDOW_SEC / 2) return 0.0
+    return hypot((m.nose.x - x0).toDouble(), (m.nose.y - y0).toDouble()) / m.faceWidth / dt
+  }
+
+  private fun appendTrace(t: Double, issue: String, motion: Double, m: SkinRegions.Measurement?) {
+    if (trace.isEmpty()) {
+      trace.append("t,issue,motion,brightness,r,g,b,fr,fg,fb,lr,lg,lb,rr,rg,rb,cam\n")
+    }
+    trace.append("%.4f,%s,%.4f".format(t, issue, motion))
+    if (m == null) {
+      trace.append(",".repeat(13)).append(',').append(camInfo).append('\n') // brightness .. rb left empty
+      return
+    }
+    trace.append(",%.2f,%.4f,%.4f,%.4f".format(m.brightness, m.r, m.g, m.b))
+    for (i in 0 until 3) {
+      val c = m.regionRgb.getOrNull(i)
+      if (c == null || c[0].isNaN()) trace.append(",,,") else trace.append(",%.4f,%.4f,%.4f".format(c[0], c[1], c[2]))
+    }
+    trace.append(',').append(camInfo).append('\n')
+  }
+
+  private fun saveTrace() {
+    runCatching {
+      val dir = context.getExternalFilesDir("scans") ?: return
+      dir.mkdirs()
+      val f = File(dir, "scan-${System.currentTimeMillis()}.csv")
+      f.writeText(trace.toString())
+      Log.i(TAG, "trace saved: ${f.absolutePath}")
+    }.onFailure { Log.w(TAG, "trace not saved: ${it.message}") }
+  }
+
+  private fun percentile(xs: List<Double>, p: Double): Double {
+    if (xs.isEmpty()) return 0.0
+    val s = xs.sorted()
+    return s[((s.size - 1) * p).toInt()]
   }
 
   /**
@@ -510,19 +613,30 @@ class FaceScanPipeline(
     private val DIRECT = Executor { it.run() }
 
     /**
-     * Prefers a 24-30 fps range (longer exposures in dim light), then a
-     * fixed 30, then anything that tops out at 30.
+     * Prefers a range topping out at 30 with a floor of 15-29 fps, the
+     * lowest floor first (longest exposures in dim light), then a fixed 30,
+     * then anything that tops out at 30.
      */
     internal fun pickFpsRange(ranges: Array<Range<Int>>?): Range<Int>? {
       if (ranges == null) return null
-      return ranges.filter { it.upper == 30 && it.lower in 24..29 }.minByOrNull { it.lower }
+      return ranges.filter { it.upper == 30 && it.lower in MIN_FPS..29 }.minByOrNull { it.lower }
         ?: ranges.firstOrNull { it.lower == 30 && it.upper == 30 }
         ?: ranges.filter { it.upper == 30 }.maxByOrNull { it.lower }
     }
     private const val MAX_GAP_SEC = 0.5
+    /** Usable seconds before a live breathing estimate is shown. */
+    private const val MIN_LIVE_RR_SEC = 10.0
+    /** Lowest frame rate the camera may drop to in dim light (see configureCamera). */
+    private const val MIN_FPS = 15
     /** Mean skin luma below this reads as too dark (0-255). */
     private const val MIN_BRIGHTNESS = 50.0
-    /** Smoothed nose movement, face widths per frame. */
-    private const val MAX_MOTION = 0.01
+    /**
+     * Head speed above this (face widths per second) rejects the frame.
+     * 0.2 = about 13% of the face width in a third of a second: a deliberate
+     * move, not hand tremor or breathing sway, which POS tolerates.
+     */
+    private const val MAX_MOTION = 0.2
+    /** Window over which head speed is measured. */
+    private const val MOTION_WINDOW_SEC = 0.33
   }
 }

@@ -280,9 +280,27 @@ export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
   };
 
   const pct = Math.round((progress?.pct ?? 0) * 100);
-  const hr = result?.heartRate?.value ?? progress?.heartRate;
-  const rr = result?.respiratoryRate?.value;
+  // The checked reading, else the core's best estimate (labelled low
+  // confidence). Final result once done; the live stream while scanning.
+  const vital = (checked?: number, estimate?: number) =>
+    checked != null
+      ? { value: checked, low: false }
+      : estimate != null
+      ? { value: estimate, low: true }
+      : null;
+  const hrFinal = vital(
+    result?.heartRate?.value,
+    result?.estimates.heartRate?.value,
+  );
+  const live = phase === 'scanning' ? progress : null;
+  const hr = hrFinal ?? vital(live?.heartRate, live?.estimates.heartRate);
+  const rr =
+    vital(
+      result?.respiratoryRate?.value,
+      result?.estimates.respiratoryRate?.value,
+    ) ?? vital(live?.respiratoryRate, live?.estimates.respiratoryRate);
   const clear = phase === 'done' && result?.heartRate != null;
+  const estimated = phase === 'done' && !clear && hrFinal != null;
 
   const status =
     phase === 'ready'
@@ -294,7 +312,9 @@ export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
       : phase === 'done'
       ? clear
         ? 'Scan complete'
-        : 'No clear reading, try again in better light'
+        : estimated
+        ? 'Low confidence. Brighter light gives a better reading'
+        : 'No reading, try again in brighter light'
       : issue
       ? QUALITY_HINT[issue]
       : 'Hold still';
@@ -342,8 +362,8 @@ export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
               />
             ))}
           </Svg>
-        ) : (
-          // Slide 2's example face (with its own frame) when the camera is off.
+        ) : phase === 'done' ? null : ( // done: the view keeps the user's last frame
+          // Slide 2's example face (with its own frame) before the first scan.
           <Image
             source={FACE}
             style={StyleSheet.absoluteFill}
@@ -360,30 +380,46 @@ export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
             <View key={k} style={s.scanStat}>
               <Label>{k}</Label>
               <T v="heading">
-                {v != null ? Math.round(v) : '–'}
+                {v != null ? `${v.low ? '~' : ''}${Math.round(v.value)}` : '–'}
                 <T v="small" color={colors.inkMuted}>{` ${u}`}</T>
               </T>
+              {v?.low ? (
+                <T v="small" color={colors.inkMuted}>
+                  Low confidence
+                </T>
+              ) : null}
             </View>
           ))}
         </View>
       </View>
 
       <View style={s.scanProgress}>
-        <View style={s.between}>
-          <T v="small" color={colors.inkMuted}>
+        <View style={[s.between, s.statusRow]}>
+          <T v="small" color={colors.inkMuted} style={s.status}>
             {status}
           </T>
-          <T v="small" color={colors.inkMuted}>{`${pct}%`}</T>
+          <T v="small" color={colors.inkMuted} style={s.pct}>
+            {`${pct}%`}
+          </T>
         </View>
         <ProgressBar value={pct / 100} color={colors.ink} />
       </View>
 
       <Footer>
-        {phase === 'done' && clear ? (
-          <PrimaryButton
-            label="Continue"
-            onPress={() => navigation.navigate('Questionnaire')}
-          />
+        {phase === 'done' && (clear || estimated) ? (
+          <>
+            <PrimaryButton
+              label="Continue"
+              onPress={() => navigation.navigate('Questionnaire')}
+            />
+            {estimated ? (
+              <Pressable onPress={start} style={s.skip}>
+                <T v="small" color={colors.inkMuted}>
+                  Scan again
+                </T>
+              </Pressable>
+            ) : null}
+          </>
         ) : (
           <>
             <PrimaryButton
@@ -746,9 +782,13 @@ const s = StyleSheet.create({
   },
   connected: { flexDirection: 'row', alignItems: 'center', gap: 4 },
 
+  // Fills the free height between the copy and the footer (portrait, like
+  // the front camera), but never shorter than the old wide box on small
+  // screens.
   scan: {
+    flex: 1,
+    minHeight: 260,
     width: '100%',
-    aspectRatio: 456 / 404,
     borderRadius: radius.lg,
     overflow: 'hidden',
     alignItems: 'center',
@@ -769,6 +809,12 @@ const s = StyleSheet.create({
     padding: 10,
     gap: 2,
   },
+  // The status may wrap to two lines; the percentage keeps its place.
+  statusRow: { gap: spacing.sm },
+  status: { flex: 1 },
+  // Fixed width: Android measures the text once ("0%") and would let
+  // "100%" spill past the edge.
+  pct: { width: 48, textAlign: 'right' },
   scanProgress: { gap: 8, marginTop: spacing.md },
   skip: { alignSelf: 'center', paddingVertical: 10 },
 
