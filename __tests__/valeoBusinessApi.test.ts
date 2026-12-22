@@ -106,6 +106,15 @@ describe('session storage', () => {
     await client.clearSession();
     expect(client.hasSession()).toBe(false);
   });
+
+  test('reuses the session it created on later calls (one member per phone)', async () => {
+    const fetch = mockFetch(201, { token: 'one', member: { id: 1 } });
+    const client = require('../src/api/client');
+    expect(await client.ensureSession()).toBe('one');
+    expect(await client.ensureSession()).toBe('one');
+    expect(await client.ensureSession()).toBe('one');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('helpers', () => {

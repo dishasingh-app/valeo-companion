@@ -19,6 +19,8 @@ import {
 } from '../../devices';
 import { QcWirelessProvider } from '../../devices/providers/QcWirelessProvider';
 import {
+  connectedWatch,
+  ensureWatchHistory,
   getBackfillState,
   linkWatch,
   onBackfillChange,
@@ -34,7 +36,7 @@ function backfillText(b: BackfillState): string | null {
     case 'done':
       return 'Your history is with Valeo.';
     case 'failed':
-      return `History not sent: ${b.message}. It will go with the next sync.`;
+      return `History not sent: ${b.message}. Building your BioTwin tries again.`;
     default:
       return null;
   }
@@ -70,6 +72,16 @@ export function PairDeviceScreen() {
     setFound([]);
     setPhase('starting');
     if (!(await provider.isAvailable())) return setPhase('unsupported');
+    // Already connected (the native side reconnects a saved watch at launch):
+    // a connected watch doesn't advertise, so a scan would never find it.
+    const current = connectedWatch(provider);
+    if (current) {
+      setDevice(current);
+      setPaired(current);
+      setPhase('connected');
+      ensureWatchHistory(provider).catch(() => {});
+      return;
+    }
     if (!(await provider.requestPermissions())) return setPhase('denied');
     if (!provider.isBluetoothOn()) return setPhase('bluetoothOff');
     setPhase('scanning');
@@ -78,7 +90,7 @@ export function PairDeviceScreen() {
       onDevice: d => setFound(list => [...list, d].sort(byNameThenSignal)),
       onStop: () => setPhase(p => (p === 'scanning' ? 'scanned' : p)),
     });
-  }, [provider]);
+  }, [provider, setDevice]);
 
   useEffect(() => {
     start();

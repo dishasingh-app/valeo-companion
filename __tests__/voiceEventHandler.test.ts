@@ -12,7 +12,10 @@ function clock(start = 1_000) {
 describe('audioHelpers base64', () => {
   it('round-trips every length and matches Buffer', () => {
     for (let n = 0; n < 70; n++) {
-      const bytes = Uint8Array.from({ length: n }, (_, i) => (i * 37 + n) % 256);
+      const bytes = Uint8Array.from(
+        { length: n },
+        (_, i) => (i * 37 + n) % 256,
+      );
       const b64 = bytesToBase64(bytes);
       expect(b64).toBe(Buffer.from(bytes).toString('base64'));
       expect(Array.from(base64ToBytes(b64))).toEqual(Array.from(bytes));
@@ -87,7 +90,10 @@ describe('VoiceEventHandler', () => {
     const c = clock();
     const h = new VoiceEventHandler(c.now);
     h.acceptAudio();
-    h.onServerEvent({ type: 'assistant.transcript', delta: 'Your deep sleep was' });
+    h.onServerEvent({
+      type: 'assistant.transcript',
+      delta: 'Your deep sleep was',
+    });
     h.onPlaybackState(true);
 
     const fx = h.onServerEvent({

@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
   RefreshControl,
@@ -34,6 +35,9 @@ import { WatchSection } from '../watch/WatchSection';
 import { useToday } from '../../api/useToday';
 import { toIcon } from '../../api/icons';
 import { openValeoItem } from '../../api/valeoLinks';
+import { backfillLabel, buildTwinFromWatch } from '../../api/buildTwin';
+import { getBackfillState, onBackfillChange } from '../../api/watchSync';
+import { useAppState } from '../../state/AppState';
 import type { FocusCard, PlanStep, Status } from '../../api/valeoBusinessApi';
 
 const BACKDROPS: Record<ScoreKey, string[]> = {
@@ -104,6 +108,25 @@ export function TodayScreen() {
   const w = useWatchData();
   const t = useToday();
   const [active, setActive] = useState<ScoreKey>('recovery');
+  const { setTwin } = useAppState();
+  const [building, setBuilding] = useState(false);
+  const [buildError, setBuildError] = useState<string | null>(null);
+  const [backfill, setBackfill] = useState(getBackfillState);
+  useEffect(() => onBackfillChange(setBackfill), []);
+
+  // No twin yet (onboarding ended on the sample twin): build it from here.
+  const buildTwin = async () => {
+    setBuilding(true);
+    setBuildError(null);
+    const res = await buildTwinFromWatch();
+    setBuilding(false);
+    if (res.ok) {
+      setTwin(res.twin);
+      t.refresh();
+    } else {
+      setBuildError(res.message);
+    }
+  };
   const data = t.today;
   const score = data?.scores[active];
   const dateLabel =
@@ -253,6 +276,22 @@ export function TodayScreen() {
         </View>
 
         <View style={s.body}>
+          {t.status === 'noTwin' && (
+            <Card style={s.buildCard}>
+              <T>Build your BioTwin</T>
+              <T v="small" color={colors.inkMuted}>
+                {building
+                  ? backfillLabel(backfill) ?? 'Building your BioTwin…'
+                  : buildError ??
+                    'Your scores, plan and insights come from your watch. Build your twin to see them.'}
+              </T>
+              {building ? (
+                <ActivityIndicator color={colors.teal} />
+              ) : (
+                <SmallButton label="Build my BioTwin" onPress={buildTwin} />
+              )}
+            </Card>
+          )}
           <WatchSection w={w} />
           {w.connection === 'connected' && (
             <Card style={s.liveRow}>
@@ -649,6 +688,11 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   insight: { gap: spacing.md },
+  buildCard: {
+    gap: spacing.sm,
+    alignItems: 'flex-start',
+    marginTop: spacing.md,
+  },
   insightHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   focus: { gap: 8, marginBottom: spacing.sm },

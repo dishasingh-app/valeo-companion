@@ -47,8 +47,10 @@ export function hasSession(): boolean {
  * callers share one request, so the member is created once.
  */
 export async function ensureSession(profile?: Profile): Promise<string> {
-  const existing = await loadSession();
-  if (existing) return existing;
+  await loadSession();
+  // The current token, not what loadSession() found at launch: a session
+  // created since then must be reused, not replaced by a new member.
+  if (token) return token;
   creating ??= api
     .createSession(profile)
     .then(async res => {

@@ -26,7 +26,9 @@ import { Icon } from '../../components/Icon';
 import { PaceBar, TwinFigure } from '../../components/visuals';
 import type { OnboardingStackParamList } from '../../navigation/types';
 import { useAppState } from '../../state/AppState';
-import { getProvider } from '../../devices';
+import { getProvider, QC_PROVIDER_ID } from '../../devices';
+import type { QcWirelessProvider } from '../../devices/providers/QcWirelessProvider';
+import { useWatchStatus } from '../watch/useWatchData';
 import { colors, radius, spacing } from '../../theme';
 import { twin as sampleTwin, user, wearables } from '../../data/sample';
 import {
@@ -35,8 +37,13 @@ import {
   type Evidence,
   type Question,
 } from '../../data/questionnaire';
-import { api, ensureSession, errorCode, errorMessage } from '../../api/client';
-import { waitForBackfill } from '../../api/watchSync';
+import { api, ensureSession, errorMessage } from '../../api/client';
+import {
+  ensureWatchHistory,
+  getBackfillState,
+  onBackfillChange,
+} from '../../api/watchSync';
+import { backfillLabel, buildTwinFromWatch } from '../../api/buildTwin';
 import type {
   Question as ServerQuestion,
   Twin,
@@ -166,6 +173,20 @@ export function WelcomeScreen({ navigation }: P<'Welcome'>) {
 // 2 · Connect wearables (uses the device layer)
 export function ConnectDeviceScreen({ navigation }: P<'ConnectDevice'>) {
   const { device } = useAppState();
+  const watch = useWatchStatus();
+  const watchOn = watch.connection === 'connected';
+  const [backfill, setBackfill] = useState(getBackfillState);
+  useEffect(() => onBackfillChange(setBackfill), []);
+
+  // A watch paired before (the native side reconnects it at launch) never
+  // goes through the pairing sheet: start its history upload from here.
+  useEffect(() => {
+    if (!watchOn) return;
+    const provider = getProvider(QC_PROVIDER_ID) as
+      | QcWirelessProvider
+      | undefined;
+    ensureWatchHistory(provider).catch(() => {});
+  }, [watchOn]);
   const [state, setState] = useState<Record<string, 'idle' | 'busy' | 'on'>>({
     'valeo-ring': 'on',
   });
@@ -173,7 +194,7 @@ export function ConnectDeviceScreen({ navigation }: P<'ConnectDevice'>) {
   // The Bluetooth watch pairs in a sheet (scan, pick, connect) and lands in
   // app state; it shows as connected once a device is set.
   const rowState = (id: string) =>
-    id === 'smartwatch' ? (device ? 'on' : 'idle') : state[id];
+    id === 'smartwatch' ? (device || watchOn ? 'on' : 'idle') : state[id];
 
   // Apple Health, Oura and the rest are not integrated yet: they run through
   // the mock provider so the flow can be demoed.
@@ -236,6 +257,19 @@ export function ConnectDeviceScreen({ navigation }: P<'ConnectDevice'>) {
           </View>
         ))}
       </Card>
+
+      {backfillLabel(backfill) ? (
+        <View style={s.backfillRow}>
+          <ActivityIndicator size="small" color={colors.teal} />
+          <T v="small" color={colors.inkMuted} style={s.flex}>
+            {backfillLabel(backfill)}
+          </T>
+        </View>
+      ) : backfill.phase === 'done' ? (
+        <T v="small" color={colors.teal} style={s.backfillNote}>
+          Your watch history is with Valeo.
+        </T>
+      ) : null}
 
       <Footer>
         <PrimaryButton
@@ -607,7 +641,7 @@ function EvidenceCard({ e }: { e: Evidence }) {
 }
 
 // 5 · Build twin
-type BuildPhase = 'building' | 'built' | 'noData' | 'failed';
+type BuildPhase = 'building' | 'built' | 'noWatch' | 'noData' | 'failed';
 
 export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
   const { setTwin, lastScan } = useAppState();
@@ -616,6 +650,8 @@ export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
   const [built, setBuilt] = useState<Twin | null>(null);
   const [message, setMessage] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [backfill, setBackfill] = useState(getBackfillState);
+  useEffect(() => onBackfillChange(setBackfill), []);
 
   // The bar creeps to 90% while the server works, then completes.
   useEffect(() => {
@@ -631,18 +667,15 @@ export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
     setPhase('building');
     setPct(0);
     (async () => {
-      try {
-        await ensureSession();
-        await waitForBackfill(); // the twin needs the watch history first
-        const res = await api.buildTwin();
-        if (!alive) return;
+      const res = await buildTwinFromWatch();
+      if (!alive) return;
+      if (res.ok) {
         setBuilt(res.twin);
         setTwin(res.twin);
         setPhase('built');
-      } catch (e) {
-        if (!alive) return;
-        setMessage(errorMessage(e));
-        setPhase(errorCode(e) === 'NO_DATA' ? 'noData' : 'failed');
+      } else {
+        setMessage(res.message);
+        setPhase(res.reason);
       }
     })();
     return () => {
@@ -658,7 +691,7 @@ export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
         nights != null
           ? `Wearables · ${nights} ${nights === 1 ? 'night' : 'nights'}`
           : 'Wearables',
-      ok: phase !== 'noData',
+      ok: phase !== 'noData' && phase !== 'noWatch',
     },
     {
       icon: 'scan' as const,
@@ -703,7 +736,7 @@ export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
         <View style={[s.listRow, s.divider]}>
           <Icon name="spark" size={18} color={colors.teal} />
           <View style={s.flex}>
-            <T>Modelling 6 body systems</T>
+            <T>{backfillLabel(backfill) ?? 'Modelling 6 body systems'}</T>
             <View style={s.modelBar}>
               <ProgressBar value={pct / 100} />
             </View>
@@ -717,15 +750,21 @@ export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
           )}
         </View>
       </Card>
-      {phase === 'noData' || phase === 'failed' ? (
+      {phase === 'noData' || phase === 'noWatch' || phase === 'failed' ? (
         <T v="small" color={colors.inkMuted} style={s.buildNote}>
-          {phase === 'noData'
-            ? 'Your BioTwin needs watch data first. Pair your watch and let it sync, then try again. You can also continue with a sample twin.'
-            : `Could not build your BioTwin: ${message}`}
+          {phase === 'failed'
+            ? `Could not build your BioTwin: ${message}`
+            : `${message} You can also continue with a sample twin.`}
         </T>
       ) : null}
       <Footer>
-        {phase === 'noData' || phase === 'failed' ? (
+        {phase === 'noWatch' ? (
+          <SmallButton
+            label="Pair a watch"
+            onPress={() => navigation.navigate('PairDevice')}
+          />
+        ) : null}
+        {phase === 'noData' || phase === 'noWatch' || phase === 'failed' ? (
           <>
             <PrimaryButton
               label="Try again"
@@ -1057,6 +1096,13 @@ const s = StyleSheet.create({
 
   figure: { alignItems: 'center', marginVertical: spacing.sm },
   buildNote: { marginTop: spacing.md },
+  backfillRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: spacing.md,
+  },
+  backfillNote: { marginTop: spacing.md },
   protocolCard: { marginTop: spacing.md, gap: 4 },
   modelBar: { marginTop: 8 },
 

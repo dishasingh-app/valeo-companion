@@ -72,10 +72,15 @@ export type BackfillState =
   | { phase: 'reading'; step: string }
   | { phase: 'uploading' }
   | { phase: 'done'; stored: number }
-  | { phase: 'failed'; message: string };
+  | { phase: 'failed'; message: string }
+  /** No watch is connected to the phone, so there is nothing to read. */
+  | { phase: 'noWatch' };
 
 let backfillState: BackfillState = { phase: 'idle' };
-let backfillRun: Promise<void> | null = null;
+let backfillRun: Promise<BackfillState> | null = null;
+// The session the last successful backfill uploaded to. A new session (sign
+// out, or the server forgot the token) needs the history again.
+let backfilledFor: string | null = null;
 const backfillListeners = new Set<(s: BackfillState) => void>();
 
 function setBackfill(s: BackfillState) {
@@ -96,66 +101,101 @@ export function onBackfillChange(l: (s: BackfillState) => void): () => void {
 
 /** Resolves when a running backfill ends (at once when none is running). */
 export function waitForBackfill(): Promise<void> {
-  return backfillRun ?? Promise.resolve();
+  return backfillRun ? backfillRun.then(() => {}) : Promise.resolve();
+}
+
+/** The watch the phone is connected to (paired now, or reconnected at launch). */
+export function connectedWatch(
+  provider: QcWirelessProvider | undefined,
+): WearableDevice | null {
+  if (!provider?.isConnected()) return null;
+  const saved = provider.savedDevice();
+  return saved
+    ? { id: saved.id, name: saved.name, providerId: provider.id }
+    : null;
 }
 
 /**
- * After pairing: tells the server about the watch, then uploads its history.
- * The watch keeps 7 days of steps, sleep, SpO2 and stress, but only 3 days of
- * heart rate. Reading it all takes 30-60 seconds over Bluetooth.
+ * Makes sure the server has the connected watch's history for this session,
+ * whatever way the watch got connected. The native side reconnects a saved
+ * watch at launch, and a connected watch doesn't show up in a scan, so the
+ * pairing sheet alone can't be relied on. Waits up to waitMs for the watch to
+ * reconnect.
+ */
+export async function ensureWatchHistory(
+  provider: QcWirelessProvider | undefined,
+  waitMs = 0,
+): Promise<BackfillState> {
+  if (backfillRun) return backfillRun;
+  const token = await ensureSession();
+  if (backfillState.phase === 'done' && backfilledFor === token) {
+    return backfillState;
+  }
+  let device = connectedWatch(provider);
+  const until = Date.now() + waitMs;
+  while (!device && Date.now() < until) {
+    await new Promise(r => setTimeout(r, 1000));
+    device = connectedWatch(provider);
+  }
+  if (!provider || !device) {
+    setBackfill({ phase: 'noWatch' });
+    return backfillState;
+  }
+  return linkWatch(provider, device);
+}
+
+/**
+ * Tells the server about the watch, then uploads its history. The watch keeps
+ * 7 days of steps, sleep, SpO2 and stress, but only 3 days of heart rate.
+ * Reading it all takes 30-60 seconds over Bluetooth. A run already going is
+ * shared, not started twice.
  */
 export function linkWatch(
   provider: QcWirelessProvider,
   device: WearableDevice,
-): Promise<void> {
-  backfillRun = (async () => {
+): Promise<BackfillState> {
+  if (backfillRun) return backfillRun;
+  backfillRun = (async (): Promise<BackfillState> => {
     try {
-      await ensureSession();
+      const token = await ensureSession();
       await api.connectWatch({
         deviceId: device.id,
         name: device.name,
         battery: device.batteryLevel,
       });
+      const failed: string[] = [];
       const { samples, totals, battery } = await withWatch(async () => {
         const now = new Date();
         const from = (days: number) => startOfLocalDay(days - 1, now);
+        const out: HealthSample[] = [];
+        // One metric at a time: the watch answers commands serially. A metric
+        // that fails is skipped, so one bad read doesn't lose the rest.
         const read = async (
           step: string,
           fn: () => Promise<HealthSample[]>,
         ) => {
           setBackfill({ phase: 'reading', step });
-          return fn();
+          try {
+            out.push(...(await fn()));
+          } catch (e) {
+            log(`backfill: ${step} failed`, e);
+            failed.push(step);
+          }
         };
-        const out: HealthSample[] = [];
-        // One metric at a time: the watch answers commands serially.
-        out.push(
-          ...(await read('steps', () =>
-            provider.getSamples('steps', from(7), now),
-          )),
+        await read('steps', () => provider.getSamples('steps', from(7), now));
+        await read('sleep', () =>
+          provider.getSamples(
+            'sleep',
+            new Date(from(7).getTime() - 6 * HOUR),
+            now,
+          ),
         );
-        out.push(
-          ...(await read('sleep', () =>
-            provider.getSamples(
-              'sleep',
-              new Date(from(7).getTime() - 6 * HOUR),
-              now,
-            ),
-          )),
+        await read('stress', () => provider.getSamples('stress', from(7), now));
+        await read('blood oxygen', () =>
+          provider.getSamples('spo2', from(7), now),
         );
-        out.push(
-          ...(await read('stress', () =>
-            provider.getSamples('stress', from(7), now),
-          )),
-        );
-        out.push(
-          ...(await read('blood oxygen', () =>
-            provider.getSamples('spo2', from(7), now),
-          )),
-        );
-        out.push(
-          ...(await read('heart rate', () =>
-            provider.getSamples('heartRate', from(3), now),
-          )),
+        await read('heart rate', () =>
+          provider.getSamples('heartRate', from(3), now),
         );
         return {
           samples: out,
@@ -163,8 +203,16 @@ export function linkWatch(
           battery: await provider.battery().catch(() => undefined),
         };
       });
+      if (!samples.length) {
+        throw new Error(
+          failed.length
+            ? `Could not read ${failed.join(', ')} from the watch`
+            : 'The watch has no recorded data yet',
+        );
+      }
       setBackfill({ phase: 'uploading' });
       const stored = await uploadSamples(samples, { totals, battery, device });
+      backfilledFor = token;
       setBackfill({ phase: 'done', stored });
     } catch (e) {
       log('backfill failed', e);
@@ -172,6 +220,7 @@ export function linkWatch(
     } finally {
       backfillRun = null;
     }
+    return backfillState;
   })();
   return backfillRun;
 }
