@@ -45,6 +45,12 @@ export async function buildTwinFromWatch(
           'Your watch is not connected to the phone. Keep it close, with Bluetooth on, or pair it, then try again.',
       };
     }
+    if (
+      history.phase === 'failed' &&
+      /isn't responding/.test(history.message)
+    ) {
+      return { ok: false, reason: 'noWatch', message: `${history.message}.` };
+    }
     if (history.phase === 'failed') {
       return {
         ok: false,

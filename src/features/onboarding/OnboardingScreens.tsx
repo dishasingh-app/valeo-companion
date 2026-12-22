@@ -653,6 +653,16 @@ export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
   const [backfill, setBackfill] = useState(getBackfillState);
   useEffect(() => onBackfillChange(setBackfill), []);
 
+  // A slow or silent watch must never trap the user here: after a while,
+  // offer the sample twin while the build carries on.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (phase !== 'building') return;
+    const t = setTimeout(() => setSlow(true), 20_000);
+    return () => clearTimeout(t);
+  }, [phase, attempt]);
+
   // The bar creeps to 90% while the server works, then completes.
   useEffect(() => {
     const t = setInterval(
@@ -780,12 +790,26 @@ export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
             </Pressable>
           </>
         ) : (
-          <PrimaryButton
-            label={phase === 'built' ? 'See my BioTwin' : 'Building…'}
-            onPress={
-              phase === 'built' ? () => navigation.navigate('Reveal') : () => {}
-            }
-          />
+          <>
+            <PrimaryButton
+              label={phase === 'built' ? 'See my BioTwin' : 'Building…'}
+              onPress={
+                phase === 'built'
+                  ? () => navigation.navigate('Reveal')
+                  : () => {}
+              }
+            />
+            {phase === 'building' && slow ? (
+              <Pressable
+                onPress={() => navigation.navigate('Reveal')}
+                style={s.skip}
+              >
+                <T v="small" color={colors.inkMuted}>
+                  Taking a while? Continue with a sample twin
+                </T>
+              </Pressable>
+            ) : null}
+          </>
         )}
       </Footer>
     </Screen>

@@ -363,8 +363,17 @@ export class QcWirelessProvider implements WearableProvider {
     }
 
     const out: HealthSample[] = [];
+    let timeoutsInARow = 0;
     // BLE commands are serial on the watch; do not parallelise.
     for (const offset of dayOffsets(from, to, maxDays)) {
+      // Each timeout costs 15-30 s. Two days in a row means the older days are
+      // empty too, or the watch has stopped answering: don't wait for each one.
+      if (timeoutsInARow >= 2) {
+        log(
+          `${type}: 2 days timed out in a row; skipping day -${offset} and older`,
+        );
+        break;
+      }
       const dayStart = startOfLocalDay(offset);
       try {
         let mapped: HealthSample[] = [];
@@ -402,10 +411,12 @@ export class QcWirelessProvider implements WearableProvider {
         }
         log(`${type} day -${offset}: ${mapped.length} samples`);
         out.push(...mapped);
+        timeoutsInARow = 0;
       } catch (e) {
         // A day with no data often times out; keep the other days.
         log(`${type} day -${offset} failed`, e);
         if ((e as { code?: string }).code !== 'E_TIMEOUT') throw e;
+        timeoutsInARow++;
       }
     }
     return within(out, from, to);

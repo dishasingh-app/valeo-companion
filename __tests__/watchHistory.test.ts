@@ -3,7 +3,11 @@
 
 type Call = { url: string; method: string; body: unknown };
 
-function setup(opts: { connected: boolean; failing?: string[] }) {
+function setup(opts: {
+  connected: boolean;
+  failing?: string[];
+  silent?: boolean;
+}) {
   jest.resetModules();
   const calls: Call[] = [];
   (global as unknown as { fetch: unknown }).fetch = jest.fn(
@@ -53,7 +57,8 @@ function setup(opts: { connected: boolean; failing?: string[] }) {
       ];
     },
     todayTotals: async () => ({ totalSteps: 10 }),
-    battery: async () => 50,
+    battery: () =>
+      opts.silent ? new Promise<number>(() => {}) : Promise.resolve(50),
   };
   const sync = require('../src/api/watchSync');
   return { sync, provider, calls, reads };
@@ -100,4 +105,19 @@ test('concurrent callers share one backfill', async () => {
     sync.ensureWatchHistory(provider),
   ]);
   expect(reads).toHaveLength(5);
+});
+
+test('a watch that never answers fails fast instead of hanging', async () => {
+  jest.useFakeTimers();
+  try {
+    const { sync, provider, reads } = setup({ connected: true, silent: true });
+    const pending = sync.ensureWatchHistory(provider);
+    await jest.advanceTimersByTimeAsync(11_000);
+    const state = await pending;
+    expect(state.phase).toBe('failed');
+    expect(state.message).toMatch(/isn't responding/);
+    expect(reads).toEqual([]);
+  } finally {
+    jest.useRealTimers();
+  }
 });

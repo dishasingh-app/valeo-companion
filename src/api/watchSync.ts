@@ -15,6 +15,34 @@ import type { LiveRequest, WatchTotals } from './valeoBusinessApi';
 
 const MAX_PER_REQUEST = 5000;
 const HOUR = 3600_000;
+// Before reading days of history, one quick command proves the watch answers.
+const ALIVE_CHECK_MS = 10_000;
+// After this long, the remaining metrics are skipped and what was read is sent.
+const BACKFILL_BUDGET_MS = 120_000;
+
+export class WatchNotRespondingError extends Error {
+  constructor() {
+    super(
+      "Your watch isn't responding. Charge it, keep it close to the phone, then try again",
+    );
+  }
+}
+
+function within<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new WatchNotRespondingError()), ms);
+    p.then(
+      v => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      e => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
 
 const log = (msg: string, data?: unknown) => deviceLog('Valeo API', msg, data);
 
@@ -165,6 +193,15 @@ export function linkWatch(
       });
       const failed: string[] = [];
       const { samples, totals, battery } = await withWatch(async () => {
+        setBackfill({ phase: 'reading', step: 'checking the watch' });
+        // A watch with a flat battery, or held by another app, accepts no
+        // commands: every day would time out, one by one, for minutes.
+        const level = await within(provider.battery(), ALIVE_CHECK_MS).catch(
+          () => {
+            throw new WatchNotRespondingError();
+          },
+        );
+        const started = Date.now();
         const now = new Date();
         const from = (days: number) => startOfLocalDay(days - 1, now);
         const out: HealthSample[] = [];
@@ -174,6 +211,11 @@ export function linkWatch(
           step: string,
           fn: () => Promise<HealthSample[]>,
         ) => {
+          if (Date.now() - started > BACKFILL_BUDGET_MS) {
+            log(`backfill: out of time, skipping ${step}`);
+            failed.push(step);
+            return;
+          }
           setBackfill({ phase: 'reading', step });
           try {
             out.push(...(await fn()));
@@ -200,7 +242,7 @@ export function linkWatch(
         return {
           samples: out,
           totals: await provider.todayTotals().catch(() => undefined),
-          battery: await provider.battery().catch(() => undefined),
+          battery: level,
         };
       });
       if (!samples.length) {
