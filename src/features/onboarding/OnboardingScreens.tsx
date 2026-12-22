@@ -28,12 +28,19 @@ import type { OnboardingStackParamList } from '../../navigation/types';
 import { useAppState } from '../../state/AppState';
 import { getProvider } from '../../devices';
 import { colors, radius, spacing } from '../../theme';
-import { twin, user, wearables } from '../../data/sample';
+import { twin as sampleTwin, user, wearables } from '../../data/sample';
 import {
   NONE_OF_THESE,
-  questions,
+  questions as localQuestions,
   type Evidence,
+  type Question,
 } from '../../data/questionnaire';
+import { api, ensureSession, errorCode, errorMessage } from '../../api/client';
+import { waitForBackfill } from '../../api/watchSync';
+import type {
+  Question as ServerQuestion,
+  Twin,
+} from '../../api/valeoBusinessApi';
 import {
   FaceScan,
   FaceScanView,
@@ -141,7 +148,12 @@ export function WelcomeScreen({ navigation }: P<'Welcome'>) {
         <PrimaryButton
           label="Build my BioTwin"
           hint="4 min"
-          onPress={() => navigation.navigate('ConnectDevice')}
+          onPress={() => {
+            // Create the member on the Valeo server now, so pairing can upload
+            // straight away. Offline is fine: later steps retry.
+            ensureSession().catch(() => {});
+            navigation.navigate('ConnectDevice');
+          }}
         />
         <T v="small" color={colors.inkFaint} style={s.center}>
           Your employer only sees anonymised group data.
@@ -277,6 +289,22 @@ export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
     setResult(r);
     setLastScan(r);
     setPhase('done');
+    const hr = r.heartRate?.value;
+    if (hr != null && hr >= 40 && hr <= 180) {
+      ensureSession()
+        .then(() =>
+          api.saveFaceScan({
+            heartRate: Math.round(hr),
+            respiratoryRate:
+              r.respiratoryRate?.value != null
+                ? Math.round(r.respiratoryRate.value)
+                : undefined,
+            quality: scanQuality(r),
+            method: 'camera',
+          }),
+        )
+        .catch(() => {});
+    }
   };
 
   const pct = Math.round((progress?.pct ?? 0) * 100);
@@ -416,7 +444,27 @@ export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
 export function QuestionnaireScreen({ navigation }: P<'Questionnaire'>) {
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
+  const [questions, setQuestions] = useState<Question[]>(localQuestions);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const q = questions[index];
+
+  // Same questions and option texts as the local file, but the evidence charts
+  // come from the member's own watch data on the server.
+  useEffect(() => {
+    let alive = true;
+    ensureSession()
+      .then(() => api.questionnaire())
+      .then(res => {
+        if (alive && res.questions.length) {
+          setQuestions(res.questions.map(fromServerQuestion));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
   const picked = answers[q.id] ?? [];
   const last = index === questions.length - 1;
 
@@ -435,8 +483,20 @@ export function QuestionnaireScreen({ navigation }: P<'Questionnaire'>) {
     });
 
   const back = () => (index > 0 ? setIndex(index - 1) : navigation.goBack());
-  const next = () =>
-    last ? navigation.navigate('BuildTwin') : setIndex(index + 1);
+  const finish = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await ensureSession();
+      await api.saveAnswers(answers);
+      navigation.navigate('BuildTwin');
+    } catch (e) {
+      setSaveError(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const next = () => (last ? finish() : setIndex(index + 1));
 
   return (
     <Screen edges={['top', 'bottom']}>
@@ -479,9 +539,24 @@ export function QuestionnaireScreen({ navigation }: P<'Questionnaire'>) {
       </View>
 
       <Footer>
+        {saveError ? (
+          <>
+            <T v="small" color={colors.danger} style={s.center}>
+              {`Answers not saved: ${saveError}`}
+            </T>
+            <Pressable
+              onPress={() => navigation.navigate('BuildTwin')}
+              style={s.skip}
+            >
+              <T v="small" color={colors.inkMuted}>
+                Continue without saving
+              </T>
+            </Pressable>
+          </>
+        ) : null}
         <PrimaryButton
-          label={last ? 'Finish' : 'Continue'}
-          onPress={next}
+          label={saving ? 'Saving…' : last ? 'Finish' : 'Continue'}
+          onPress={saving ? () => {} : next}
           disabled={picked.length === 0}
         />
       </Footer>
@@ -504,10 +579,10 @@ function EvidenceCard({ e }: { e: Evidence }) {
       </View>
       <View style={s.wakeRow}>
         {e.days.map((day, i) => (
-          <View key={day} style={s.wakeCol}>
+          <View key={`${day}${i}`} style={s.wakeCol}>
             {e.kind === 'dots' ? (
               <View style={s.wakeDots}>
-                {Array.from({ length: e.counts[i] }).map((_, j) => (
+                {Array.from({ length: e.counts[i] ?? 0 }).map((_, j) => (
                   <View key={j} style={s.wakeDot} />
                 ))}
               </View>
@@ -532,16 +607,67 @@ function EvidenceCard({ e }: { e: Evidence }) {
 }
 
 // 5 · Build twin
+type BuildPhase = 'building' | 'built' | 'noData' | 'failed';
+
 export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
+  const { setTwin, lastScan } = useAppState();
   const [pct, setPct] = useState(0);
+  const [phase, setPhase] = useState<BuildPhase>('building');
+  const [built, setBuilt] = useState<Twin | null>(null);
+  const [message, setMessage] = useState('');
+  const [attempt, setAttempt] = useState(0);
+
+  // The bar creeps to 90% while the server works, then completes.
   useEffect(() => {
-    const t = setInterval(() => setPct(p => (p >= 100 ? 100 : p + 4)), 100);
+    const t = setInterval(
+      () => setPct(p => (phase === 'building' ? Math.min(90, p + 2) : 100)),
+      100,
+    );
     return () => clearInterval(t);
-  }, []);
+  }, [phase]);
+
+  useEffect(() => {
+    let alive = true;
+    setPhase('building');
+    setPct(0);
+    (async () => {
+      try {
+        await ensureSession();
+        await waitForBackfill(); // the twin needs the watch history first
+        const res = await api.buildTwin();
+        if (!alive) return;
+        setBuilt(res.twin);
+        setTwin(res.twin);
+        setPhase('built');
+      } catch (e) {
+        if (!alive) return;
+        setMessage(errorMessage(e));
+        setPhase(errorCode(e) === 'NO_DATA' ? 'noData' : 'failed');
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [attempt, setTwin]);
+
+  const nights = built?.nights;
   const rows = [
-    { icon: 'ring' as const, label: `Wearables · ${twin.nights} nights` },
-    { icon: 'scan' as const, label: 'Face scan · heart and skin' },
-    { icon: 'list' as const, label: 'Lifestyle questions' },
+    {
+      icon: 'ring' as const,
+      label:
+        nights != null
+          ? `Wearables · ${nights} ${nights === 1 ? 'night' : 'nights'}`
+          : 'Wearables',
+      ok: phase !== 'noData',
+    },
+    {
+      icon: 'scan' as const,
+      label: lastScan?.heartRate
+        ? 'Face scan · heart and breathing'
+        : 'Face scan · skipped',
+      ok: !!lastScan?.heartRate,
+    },
+    { icon: 'list' as const, label: 'Lifestyle questions', ok: true },
   ];
   return (
     <Screen edges={['top', 'bottom']}>
@@ -565,7 +691,13 @@ export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
           <View key={r.label} style={[s.listRow, i > 0 && s.divider]}>
             <Icon name={r.icon} size={18} color={colors.inkMuted} />
             <T style={s.flex}>{r.label}</T>
-            <Icon name="check" size={16} color={colors.teal} />
+            {r.ok ? (
+              <Icon name="check" size={16} color={colors.teal} />
+            ) : (
+              <T v="small" color={colors.inkFaint}>
+                –
+              </T>
+            )}
           </View>
         ))}
         <View style={[s.listRow, s.divider]}>
@@ -576,18 +708,46 @@ export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
               <ProgressBar value={pct / 100} />
             </View>
           </View>
-          {pct >= 100 ? (
+          {phase === 'built' ? (
             <Icon name="check" size={16} color={colors.teal} />
-          ) : (
+          ) : phase === 'building' ? (
             <ActivityIndicator size="small" color={colors.inkMuted} />
+          ) : (
+            <Icon name="close" size={16} color={colors.danger} />
           )}
         </View>
       </Card>
+      {phase === 'noData' || phase === 'failed' ? (
+        <T v="small" color={colors.inkMuted} style={s.buildNote}>
+          {phase === 'noData'
+            ? 'Your BioTwin needs watch data first. Pair your watch and let it sync, then try again. You can also continue with a sample twin.'
+            : `Could not build your BioTwin: ${message}`}
+        </T>
+      ) : null}
       <Footer>
-        <PrimaryButton
-          label="See my BioTwin"
-          onPress={() => navigation.navigate('Reveal')}
-        />
+        {phase === 'noData' || phase === 'failed' ? (
+          <>
+            <PrimaryButton
+              label="Try again"
+              onPress={() => setAttempt(a => a + 1)}
+            />
+            <Pressable
+              onPress={() => navigation.navigate('Reveal')}
+              style={s.skip}
+            >
+              <T v="small" color={colors.inkMuted}>
+                Continue with a sample twin
+              </T>
+            </Pressable>
+          </>
+        ) : (
+          <PrimaryButton
+            label={phase === 'built' ? 'See my BioTwin' : 'Building…'}
+            onPress={
+              phase === 'built' ? () => navigation.navigate('Reveal') : () => {}
+            }
+          />
+        )}
       </Footer>
     </Screen>
   );
@@ -595,8 +755,20 @@ export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
 
 // 6 · The reveal
 export function RevealScreen() {
-  const { completeOnboarding } = useAppState();
+  const { completeOnboarding, twin: serverTwin } = useAppState();
   const [w, setW] = useState(0);
+  // The server's twin when it was built; otherwise the labelled sample.
+  const twin = serverTwin
+    ? {
+        biologicalAge: serverTwin.bioAge,
+        yearsYounger: serverTwin.yearsYounger,
+        paceOfAging: serverTwin.paceOfAging,
+        score: serverTwin.score,
+        accuracy: serverTwin.accuracy,
+        systemsModelled: serverTwin.systemsModelled,
+      }
+    : sampleTwin;
+  const younger = twin.yearsYounger >= 0;
   return (
     <Screen edges={['top', 'bottom']}>
       <View style={s.centerCol}>
@@ -609,12 +781,14 @@ export function RevealScreen() {
           {twin.biologicalAge.toFixed(1)}
         </T>
         <T v="small" color={colors.inkMuted}>
-          <T
-            v="small"
-            color={colors.teal}
-          >{`${twin.yearsYounger} years younger`}</T>
+          <T v="small" color={younger ? colors.teal : colors.orange}>
+            {`${Math.abs(twin.yearsYounger)} years ${
+              younger ? 'younger' : 'older'
+            }`}
+          </T>
           {' than your calendar age'}
         </T>
+        {!serverTwin ? <Chip label="Sample twin · not your data" /> : null}
       </View>
 
       <Card style={s.pace}>
@@ -654,6 +828,16 @@ export function RevealScreen() {
         ))}
       </View>
 
+      {serverTwin?.protocol ? (
+        <Card style={s.protocolCard}>
+          <Label>{`Your plan · ${serverTwin.protocol.weeks} weeks`}</Label>
+          <T>{serverTwin.protocol.name}</T>
+          <T v="small" color={colors.inkMuted}>
+            {serverTwin.protocol.why}
+          </T>
+        </Card>
+      ) : null}
+
       <Footer>
         <PrimaryButton label="Enter Valeo" onPress={completeOnboarding} />
         <Pressable hitSlop={8}>
@@ -664,6 +848,43 @@ export function RevealScreen() {
       </Footer>
     </Screen>
   );
+}
+
+/** The server's questionnaire in the shape the local screen draws. */
+function fromServerQuestion(q: ServerQuestion): Question {
+  const e = q.evidence;
+  let evidence: Evidence | undefined;
+  if (e && e.kind === 'dots') {
+    evidence = {
+      kind: 'dots',
+      label: e.label,
+      value: e.value,
+      days: e.days,
+      counts: e.counts ?? [],
+    };
+  } else if (e && e.kind === 'bars') {
+    evidence = {
+      kind: 'bars',
+      label: e.label,
+      value: e.value,
+      days: e.days,
+      values: (e.values ?? []).map(v => v ?? 0),
+    };
+  }
+  return {
+    id: q.id,
+    title: q.title,
+    hint: q.hint,
+    options: q.options,
+    multi: q.multi,
+    evidence,
+  };
+}
+
+/** 0-1 quality for the server: the heart-rate reading's confidence. */
+function scanQuality(r: ScanResult): number | undefined {
+  const c = r.heartRate?.confidence;
+  return c != null ? Math.max(0, Math.min(1, c)) : undefined;
 }
 
 const s = StyleSheet.create({
@@ -835,6 +1056,8 @@ const s = StyleSheet.create({
   },
 
   figure: { alignItems: 'center', marginVertical: spacing.sm },
+  buildNote: { marginTop: spacing.md },
+  protocolCard: { marginTop: spacing.md, gap: 4 },
   modelBar: { marginTop: 8 },
 
   centerCol: { alignItems: 'center', gap: 6, marginTop: spacing.md },

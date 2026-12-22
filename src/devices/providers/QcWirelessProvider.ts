@@ -269,6 +269,19 @@ export class QcWirelessProvider implements WearableProvider {
     return requireNative().getBattery();
   }
 
+  /**
+   * One on-demand heart-rate reading (30-60 s on the wrist). The automatic
+   * history records at most one reading every 10 minutes, too sparse for a run.
+   * null when the watch gave no reading.
+   */
+  async measureHeartRate(): Promise<number | null> {
+    const m = await requireNative().measure('heartRate');
+    log('measure heartRate', m);
+    return m.errorCode === 0 && m.value >= 25 && m.value <= 250
+      ? m.value
+      : null;
+  }
+
   isBluetoothOn(): boolean {
     return NativeQcWireless?.isBluetoothEnabled() ?? false;
   }

@@ -18,6 +18,27 @@ import {
   type WearableDevice,
 } from '../../devices';
 import { QcWirelessProvider } from '../../devices/providers/QcWirelessProvider';
+import {
+  getBackfillState,
+  linkWatch,
+  onBackfillChange,
+  type BackfillState,
+} from '../../api/watchSync';
+
+function backfillText(b: BackfillState): string | null {
+  switch (b.phase) {
+    case 'reading':
+      return `Reading 7 days from your watch · ${b.step}…`;
+    case 'uploading':
+      return 'Sending your history to Valeo…';
+    case 'done':
+      return 'Your history is with Valeo.';
+    case 'failed':
+      return `History not sent: ${b.message}. It will go with the next sync.`;
+    default:
+      return null;
+  }
+}
 
 type Phase =
   | 'starting'
@@ -41,6 +62,8 @@ export function PairDeviceScreen() {
   const [paired, setPaired] = useState<WearableDevice | null>(null);
   const [message, setMessage] = useState('');
   const stopScan = useRef<(() => void) | null>(null);
+  const [backfill, setBackfill] = useState(getBackfillState);
+  useEffect(() => onBackfillChange(setBackfill), []);
 
   const start = useCallback(async () => {
     stopScan.current?.();
@@ -71,6 +94,8 @@ export function PairDeviceScreen() {
       setDevice(device);
       setPaired(device);
       setPhase('connected');
+      // In the background: closing the sheet doesn't stop it.
+      linkWatch(provider, device);
     } catch (e) {
       setMessage((e as Error).message);
       setPhase('error');
@@ -185,6 +210,14 @@ export function PairDeviceScreen() {
                   : ''
               }.`}
             />
+            {backfillText(backfill) ? (
+              <Status
+                spinner={
+                  backfill.phase === 'reading' || backfill.phase === 'uploading'
+                }
+                text={backfillText(backfill) as string}
+              />
+            ) : null}
             <PrimaryButton label="Done" onPress={navigation.goBack} />
           </>
         )}

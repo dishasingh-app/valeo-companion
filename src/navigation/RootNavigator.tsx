@@ -1,4 +1,5 @@
 import React from 'react';
+import { View } from 'react-native';
 import { DarkTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import {
@@ -94,7 +95,9 @@ function MainTabs() {
 }
 
 export function RootNavigator() {
-  const { hasOnboarded } = useAppState();
+  const { hasOnboarded, ready } = useAppState();
+  // A blank frame for the moment the stored session is read.
+  if (!ready) return <View style={bootStyle} />;
   return (
     <NavigationContainer theme={navTheme}>
       <Root.Navigator screenOptions={stackOptions}>
@@ -126,3 +129,5 @@ export function RootNavigator() {
     </NavigationContainer>
   );
 }
+
+const bootStyle = { flex: 1, backgroundColor: colors.background };

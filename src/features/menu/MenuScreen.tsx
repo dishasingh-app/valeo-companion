@@ -9,6 +9,7 @@ import { useAppState } from '../../state/AppState';
 import { useWatchStatus } from '../watch/useWatchData';
 import { APP_BUILD, APP_NAME, APP_VERSION } from '../../config/app';
 import { FaceScan } from '@valeo/face-scan';
+import { openValeoItem } from '../../api/valeoLinks';
 
 const BLANK = '–';
 
@@ -24,10 +25,10 @@ type Row = {
 };
 
 // Third tab: a drawer-style menu for profile, the watch, legal and app info.
-// Profile fields stay blank until sign-in exists.
+// Profile fields come from the Valeo Business member once a session exists.
 export function MenuScreen() {
   const navigation = useNavigation();
-  const { signOut } = useAppState();
+  const { signOut, member } = useAppState();
   const w = useWatchStatus();
 
   const watchValue = !w.available
@@ -58,6 +59,11 @@ export function MenuScreen() {
           onPress: () => navigation.navigate('PairDevice'),
         },
         { icon: 'bell', label: 'Notifications', onPress: doc('Notifications') },
+        {
+          icon: 'flask',
+          label: 'Valeo coach and tests',
+          onPress: () => openValeoItem('coach', 'menu'),
+        },
       ],
     },
     {
@@ -116,9 +122,17 @@ export function MenuScreen() {
               <Icon name="person" size={24} color={colors.inkMuted} />
             </View>
             <View style={s.flex}>
-              <T v="heading">{BLANK}</T>
+              <T v="heading">
+                {member
+                  ? [member.firstName, member.lastName]
+                      .filter(Boolean)
+                      .join(' ') || BLANK
+                  : BLANK}
+              </T>
               <T v="small" color={colors.inkFaint}>
-                {BLANK}
+                {member?.employerFull
+                  ? `Sponsored by ${member.employerFull}`
+                  : BLANK}
               </T>
             </View>
             <Icon name="chevron" size={14} color={colors.inkFaint} />

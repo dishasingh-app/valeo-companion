@@ -78,6 +78,7 @@ hr{border:0;border-top:1px solid var(--rule);margin:clamp(24px,4vw,44px) 0}
       <button role="tab" id="t-architecture" aria-controls="architecture" aria-selected="true">Setup and architecture</button>
       <button role="tab" id="t-devices" aria-controls="devices" aria-selected="false">Device integration</button>
       <button role="tab" id="t-voice" aria-controls="voice" aria-selected="false">Voice assistant</button>
+      <button role="tab" id="t-api" aria-controls="api" aria-selected="false">Valeo Business API</button>
       <button role="tab" id="t-screens" aria-controls="screens" aria-selected="false">Screens and UI</button>
       <button role="tab" id="t-log" aria-controls="log" aria-selected="false">Progress log</button>
     </nav>
@@ -341,6 +342,46 @@ override fun getSomething(dayOffset: Double, promise: Promise) =
   </div></div>
 </section>
 
+<!-- ================= VALEO BUSINESS API ================= -->
+<section role="tabpanel" id="api" aria-labelledby="t-api">
+  <div class="band"><div class="wrap">
+    <h1>Real watch data goes to the Valeo Business server, which sends back scores, the plan and Valeo AI</h1>
+    <p class="lead">The server is Priyanshu's <code>priyanshupriyamvaleo/valeo-business</code>: a Flask API on Supabase Postgres (or SQLite locally), with Valeo AI on Claude in Amazon Bedrock and rule-based offline replies when it has no AWS keys. Its contract for this app is <code>docs/phone-app/API_CONTRACT.md</code>. The app uses a copy of its <code>valeoBusinessApi.ts</code> client.</p>
+    <div class="flow"><span>Watch (BLE)</span><em>→</em><span>useWatchData / linkWatch</span><em>→</em><span>POST samples · live</span><em>→</em><span>valeo-business</span><em>→</em><span>GET today · chat · twin</span><em>→</em><span>Screens</span></div>
+
+    <div class="cols" style="margin-top:28px">
+      <div class="panel">
+        <h3>Run it next to the app (Android over USB)</h3>
+        <ul class="rules">
+          <li><code>git clone https://github.com/priyanshupriyamvaleo/valeo-business &amp;&amp; cd valeo-business &amp;&amp; ./run.sh</code> starts <code>http://127.0.0.1:5050</code>. Without a <code>.env</code> it uses SQLite and offline AI replies.</li>
+          <li><code>npm run phone</code> now also forwards port 5050, or use <code>npm run api:reverse</code> on its own.</li>
+          <li>Release builds use the Render URL in <code>src/api/config.ts</code>. Set <code>DEPLOYED_DEMO_KEY</code> there (Render's <code>DEMO_ACCESS_KEY</code>), or session creation fails with <code>DEMO_KEY</code>.</li>
+          <li>Render's free plan sleeps: open <code>/api/health</code> before a demo. Requests time out after 90 s.</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Where things live</h3>
+        <ul class="rules">
+          <li><code>src/api/valeoBusinessApi.ts</code>: types and client, copied from the server repo with a timeout and <code>endSession()</code> added.</li>
+          <li><code>src/api/client.ts</code>: the single <code>api</code>, plus the session token, stored in AsyncStorage together with its server URL.</li>
+          <li><code>src/api/watchSync.ts</code>: the 7-day backfill after pairing, uploads on every sync (5,000 per request, reconnects on <code>NOT_CONNECTED</code>) and <code>sendLive</code>.</li>
+          <li><code>src/api/useToday.ts</code>: Today's data, refreshed on focus, after uploads and every minute. <code>/live</code> responses apply at once through <code>src/api/events.ts</code>.</li>
+          <li><code>src/devices/watchLock.ts</code>: one queue for every BLE job (backfill, sync, live heart rate).</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2 style="margin-top:32px">What each screen does with it</h2>
+    <div class="steps">
+      <div class="step"><i>1</i><div><b>Onboarding</b><p>Welcome creates a device session. Pairing connects the watch on the server and backfills 7 days (3 for heart rate). A face scan with a heart rate is saved. Questions load from the server, so the evidence charts are the user's own, and answers are saved on Finish. Build twin waits for the backfill, then calls <code>twin/build</code>. Reveal shows the real twin and the protocol with its reason, or a labelled sample when there's no data.</p></div><span class="st done">Built</span></div>
+      <div class="step"><i>2</i><div><b>Today</b><p>Scores, headline and story, streak, protocol line, plan timeline (tap for the reason, then Mark done or Log), the insight with its chart and Valeo button, focus areas and Recommended for you. A "Live heart rate" switch measures on the wrist in a loop and sends each reading.</p></div><span class="st done">Built</span></div>
+      <div class="step"><i>3</i><div><b>Chat</b><p>Valeo AI: starters, then a conversation. Replies show text, a chart, Valeo cards (a referral is recorded, then feelvaleo.com opens), follow-up chips and an "Offline demo reply" label.</p></div><span class="st done">Built</span></div>
+      <div class="step"><i>4</i><div><b>BioTwin and Menu</b><p>BioTwin shows the server twin. Tapping a system shows its drivers, with Ask Valeo and the Valeo item. Menu shows the member's name and employer, and a Valeo coach and tests row. Sign out ends the session.</p></div><span class="st done">Built</span></div>
+      <div class="step"><i>5</i><div><b>Voice</b><p>Still the Gemini server, without watch data. A later bridge: the voice server calls <code>/api/today</code> with the user's token.</p></div><span class="st">Open</span></div>
+    </div>
+  </div></div>
+</section>
+
 <!-- ================= SCREENS ================= -->
 <section role="tabpanel" id="screens" aria-labelledby="t-screens">
   <div class="band"><div class="wrap">
@@ -387,6 +428,17 @@ override fun getSomething(dayOffset: Double, promise: Promise) =
     <h1>Progress log</h1>
     <p class="lead">Newest first. Each working session adds an entry.</p>
     <div style="margin-top:28px">
+      <div class="log">
+        <p><time>22 Dec 2026</time> · Valeo Business API (branch <code>feature/valeo-business-api</code>)</p>
+        <ul class="rules">
+          <li>The app now talks to Priyanshu's <code>valeo-business</code> server: device session, watch connect, 7-day backfill, uploads on every sync, live steps and heart rate, questionnaire, face scan, BioTwin, Today, plan steps, Valeo AI chat, recommendations and referrals. See the new Valeo Business API tab.</li>
+          <li>Added <code>@react-native-async-storage/async-storage</code> for the session token and the onboarded flag, so the app now remembers onboarding between launches. A <code>401</code> from the server sends the user back to onboarding.</li>
+          <li>A shared BLE queue (<code>watchLock</code>) keeps the backfill, sync and live heart-rate readings from overlapping. The provider gained <code>measureHeartRate()</code>.</li>
+          <li>Verified: a full run against a local server (session → upload of 498 samples → questions → twin → Today → live → plan step → chat → referral → system detail). 7 new unit tests; 31 pass in total. Not yet run on a phone.</li>
+          <li>To report to the server side: <code>latest_twin()</code> always returns <code>simulated: true</code>, even for watch members.</li>
+          <li>Open: the Render URL and demo key in <code>src/api/config.ts</code>, a run on the OPPO phone with the watch, and voice with watch data.</li>
+        </ul>
+      </div>
       <div class="log">
         <p><time>21 Dec 2026</time> · Onboarding photos and the question set</p>
         <ul class="rules">
@@ -506,7 +558,7 @@ override fun getSomething(dayOffset: Double, promise: Promise) =
   ];
   document.getElementById('tabs').innerHTML = tabs.map((t,i)=>`<div class="step"><i>${i+1}</i><div><b>${t[0]}</b> <span class="cap">${t[1]}</span><p>${t[2]}</p><p><code>src/features/${t[3]}</code></p></div><span class="st done">Built</span></div>`).join('');
 
-  const ids = ['architecture','devices','voice','screens','log'];
+  const ids = ['architecture','devices','voice','api','screens','log'];
   const show = id => {
     if (!ids.includes(id)) id = 'architecture';
     for (const k of ids) {

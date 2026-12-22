@@ -7,6 +7,9 @@ import {
 } from '../../devices';
 import type { QcWirelessProvider } from '../../devices/providers/QcWirelessProvider';
 import { deviceLog } from '../../devices/log';
+import { isWatchBusy, withWatch } from '../../devices/watchLock';
+import { hasSession } from '../../api/client';
+import { sendLive, uploadSamples } from '../../api/watchSync';
 import {
   formatClock,
   formatDuration,
@@ -34,7 +37,10 @@ const log = (msg: string, data?: unknown) => deviceLog('Watch', msg, data);
 // How often to re-read the watch's running step total while the app is open.
 // One short BLE command; the full sync stays manual (pull down) or on connect.
 const STEP_POLL_MS = 60_000;
+const LIVE_HEART = 1;
 const LIVE_STEPS = 4;
+// Pause between on-demand heart-rate readings while "Live heart rate" is on.
+const LIVE_HEART_GAP_MS = 5_000;
 
 function startOfToday() {
   const d = new Date();
@@ -124,11 +130,11 @@ export function useWatchData() {
   const [data, setData] = useState<WatchData | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const busy = useRef(false);
+  const [liveHeart, setLiveHeart] = useState(false);
+  const lastSentSteps = useRef<number | null>(null);
 
   const sync = useCallback(async () => {
-    if (!provider || busy.current || !provider.isConnected()) return;
-    busy.current = true;
+    if (!provider || isWatchBusy() || !provider.isConnected()) return;
     setSyncing(true);
     setError(null);
     const now = new Date();
@@ -137,35 +143,61 @@ export function useWatchData() {
     const dayAgo = new Date(now.getTime() - 24 * 3600_000);
     log('sync start');
     try {
-      // One metric at a time: the watch answers commands serially.
-      const battery = await provider.battery().catch(() => undefined);
-      await provider.ensureMonitoring();
-      const totals = await provider.todayTotals().catch(() => null);
-      const steps = summarizeSteps(
-        await provider.getSamples('steps', today, now),
-        today,
-      );
-      const heart = summarizeHeart(
-        await provider.getSamples('heartRate', today, now),
-      );
-      const sleep = summarizeSleep(
-        await provider.getSamples('sleep', eveningBefore, now),
-      );
-      const spo2 = summarizeSpO2(
-        await provider.getSamples('spo2', dayAgo, now),
-      );
+      const raw = await withWatch(async () => {
+        // One metric at a time: the watch answers commands serially.
+        const battery = await provider.battery().catch(() => undefined);
+        await provider.ensureMonitoring();
+        const totals = await provider.todayTotals().catch(() => null);
+        return {
+          battery,
+          totals,
+          steps: await provider.getSamples('steps', today, now),
+          heart: await provider.getSamples('heartRate', today, now),
+          sleep: await provider.getSamples('sleep', eveningBefore, now),
+          spo2: await provider.getSamples('spo2', dayAgo, now),
+          stress: await provider
+            .getSamples('stress', today, now)
+            .catch(() => []),
+        };
+      });
+      const steps = summarizeSteps(raw.steps, today);
       // The watch's running total can be ahead of its 15-minute detail slots.
-      if (totals && totals.totalSteps > steps.total) {
-        steps.total = totals.totalSteps;
+      if (raw.totals && raw.totals.totalSteps > steps.total) {
+        steps.total = raw.totals.totalSteps;
       }
-      const next = { steps, heart, sleep, spo2, battery, syncedAt: new Date() };
-      logSync(next, totals);
+      const next = {
+        steps,
+        heart: summarizeHeart(raw.heart),
+        sleep: summarizeSleep(raw.sleep),
+        spo2: summarizeSpO2(raw.spo2),
+        battery: raw.battery,
+        syncedAt: new Date(),
+      };
+      logSync(next, raw.totals);
       setData(next);
+      lastSentSteps.current = steps.total;
+      // After the card updates, so it stays as fast as before. The server
+      // keys samples by type and time, so re-sending whole days is safe.
+      if (hasSession()) {
+        uploadSamples(
+          [
+            ...raw.steps,
+            ...raw.heart,
+            ...raw.sleep,
+            ...raw.spo2,
+            ...raw.stress,
+          ],
+          {
+            totals: raw.totals ?? undefined,
+            battery: raw.battery,
+            device: provider.savedDevice(),
+          },
+        ).catch(e => log(`upload failed: ${(e as Error).message}`));
+      }
     } catch (e) {
       deviceLog('Watch', `sync failed: ${(e as Error).message}`, e, true);
       setError((e as Error).message);
     } finally {
-      busy.current = false;
       setSyncing(false);
     }
   }, [provider]);
@@ -173,10 +205,14 @@ export function useWatchData() {
   /** Re-reads only today's step total (cheap) and updates the card. */
   const refreshSteps = useCallback(
     async (why: string) => {
-      if (!provider || busy.current || !provider.isConnected()) return;
+      if (!provider || isWatchBusy() || !provider.isConnected()) return;
       if (AppState.currentState !== 'active') return;
-      const t = await provider.todayTotals().catch(() => null);
+      const t = await withWatch(() => provider.todayTotals()).catch(() => null);
       if (!t) return;
+      if (t.totalSteps !== lastSentSteps.current) {
+        lastSentSteps.current = t.totalSteps;
+        sendLive({ stepsToday: t.totalSteps });
+      }
       setData(d => {
         if (!d?.steps || t.totalSteps === d.steps.total) return d;
         log(`steps ${d.steps.total} → ${t.totalSteps} (${why})`);
@@ -195,6 +231,7 @@ export function useWatchData() {
     const timer = setInterval(() => refreshSteps('every minute'), STEP_POLL_MS);
     const offLive = provider.onLiveData(type => {
       if (type === LIVE_STEPS) refreshSteps('watch pushed a step change');
+      if (type === LIVE_HEART) sendPushedHeartRate(provider);
     });
     const offApp = AppState.addEventListener('change', st => {
       if (st === 'active') refreshSteps('app opened');
@@ -224,6 +261,40 @@ export function useWatchData() {
     };
   }, [provider, sync]);
 
+  // "Live heart rate": on-demand readings in a loop, each sent to the server,
+  // which answers with new scores and insight (see src/api/watchSync.ts).
+  useEffect(() => {
+    if (!provider || !liveHeart || connection !== 'connected') return;
+    let alive = true;
+    (async () => {
+      log('live heart rate on');
+      while (alive) {
+        const bpm = await withWatch(() => provider.measureHeartRate()).catch(
+          e => {
+            log(`measure failed: ${(e as Error).message}`);
+            return null;
+          },
+        );
+        if (!alive) break;
+        if (bpm != null) {
+          const at = new Date();
+          log(`live heart rate ${bpm} bpm`);
+          setData(d =>
+            d
+              ? { ...d, heart: withReading(d.heart, bpm, at), syncedAt: at }
+              : d,
+          );
+          await sendLive({ heartRate: bpm, at: at.toISOString() });
+        }
+        await new Promise(r => setTimeout(r, LIVE_HEART_GAP_MS));
+      }
+      log('live heart rate off');
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [provider, liveHeart, connection]);
+
   return {
     available,
     paired: saved,
@@ -232,5 +303,34 @@ export function useWatchData() {
     syncing,
     error,
     sync,
+    liveHeart,
+    setLiveHeart,
+  };
+}
+
+/** The watch pushed a new automatic reading: send the newest slot. */
+async function sendPushedHeartRate(provider: QcWirelessProvider) {
+  if (!hasSession() || isWatchBusy()) return;
+  const samples = await withWatch(() =>
+    provider.getSamples('heartRate', startOfToday(), new Date()),
+  ).catch(() => []);
+  const last = samples[samples.length - 1];
+  if (last) sendLive({ heartRate: last.value, at: last.start });
+}
+
+/** The card's heart summary with one more reading at the end. */
+function withReading(
+  h: HeartSummary | null,
+  bpm: number,
+  at: Date,
+): HeartSummary {
+  if (!h) {
+    return { latest: { bpm, at }, min: bpm, max: bpm, avg: bpm, series: [bpm] };
+  }
+  return {
+    ...h,
+    latest: { bpm, at },
+    min: Math.min(h.min, bpm),
+    max: Math.max(h.max, bpm),
   };
 }
