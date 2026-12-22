@@ -10,7 +10,7 @@
 // block plain http://, so DEPLOYED_URL must stay https://.
 const DEPLOYED_URL = 'https://valeo-business.onrender.com';
 const LOCAL_URL = 'http://localhost:5050';
-const USE_DEPLOYED = false;
+const USE_DEPLOYED = true;
 
 export const API_BASE_URL = __DEV__ && !USE_DEPLOYED ? LOCAL_URL : DEPLOYED_URL;
 
