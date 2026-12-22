@@ -18,7 +18,8 @@ export const API_BASE_URL = __DEV__ && !USE_DEPLOYED ? LOCAL_URL : DEPLOYED_URL;
 // service's Environment tab, or ask Priyanshu). Sent only to the deployed server,
 // and only when creating a session. Demo-grade, not authentication: anyone with
 // the APK can extract it. The local server needs none.
-const DEPLOYED_DEMO_KEY: string | undefined = undefined;
+const DEPLOYED_DEMO_KEY: string | undefined =
+  'EmA2Y+TUm6zLKJ+v3pXOPFfKPGSD2JKWFI7d8dMbecU=';
 
 export const API_DEMO_KEY: string | undefined =
   API_BASE_URL === DEPLOYED_URL ? DEPLOYED_DEMO_KEY : undefined;
