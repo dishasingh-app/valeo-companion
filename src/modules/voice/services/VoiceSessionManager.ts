@@ -2,6 +2,7 @@ import { AppState, type NativeEventSubscription } from 'react-native';
 import { AudioManager } from './AudioManager';
 import { GeminiSocketClient } from './GeminiSocketClient';
 import { VoiceEventHandler } from './VoiceEventHandler';
+import { currentToken } from '../../../api/client';
 import {
   PROTOCOL_VERSION,
   type ServerEvent,
@@ -185,6 +186,8 @@ export class VoiceSessionManager {
           protocol: PROTOCOL_VERSION,
           token: this.opts.token,
           resumeId: this.resumeId ?? undefined,
+          // So BioTwin answers from the user's own Valeo data.
+          valeoToken: currentToken() ?? undefined,
         });
       },
       onEvent: e => this.onServerEvent(e),
@@ -211,7 +214,9 @@ export class VoiceSessionManager {
   private onServerEvent(e: ServerEvent) {
     switch (e.type) {
       case 'session.ready':
-        this.log(`ready model=${e.model} resumed=${e.resumed}`);
+        this.log(
+          `ready model=${e.model} resumed=${e.resumed} data=${e.data ?? '?'}`,
+        );
         this.resumeId = e.resumeId;
         this.attempt = 0;
         this.phase = 'live';

@@ -38,6 +38,11 @@ export function loadSession(): Promise<string | null> {
   return loaded;
 }
 
+/** The current session token, for passing to other Valeo servers (voice). */
+export function currentToken(): string | null {
+  return token;
+}
+
 export function hasSession(): boolean {
   return token != null;
 }

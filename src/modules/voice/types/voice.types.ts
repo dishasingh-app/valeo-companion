@@ -19,6 +19,11 @@ export type ClientEvent =
       protocol: number;
       token?: string;
       resumeId?: string;
+      /**
+       * The user's Valeo Business session token. The voice server reads the
+       * user's data with it (snapshot plus tools); without it, the mock twin.
+       */
+      valeoToken?: string;
     }
   | { type: 'audio.stop' }
   | { type: 'assistant.interrupt' }
@@ -41,6 +46,8 @@ export type ServerEvent =
       resumeId: string;
       resumed: boolean;
       model: string;
+      /** Where BioTwin's data comes from: the user's Valeo data, or the mock twin. */
+      data?: 'valeo' | 'mock';
     }
   | { type: 'user.speech'; active: boolean }
   | { type: 'user.transcript'; delta: string }
