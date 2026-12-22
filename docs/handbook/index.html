@@ -377,7 +377,7 @@ override fun getSomething(dayOffset: Double, promise: Promise) =
       <div class="step"><i>2</i><div><b>Today</b><p>Scores, headline and story, streak, protocol line, plan timeline (tap for the reason, then Mark done or Log), the insight with its chart and Valeo button, focus areas and Recommended for you. A "Live heart rate" switch measures on the wrist in a loop and sends each reading.</p></div><span class="st done">Built</span></div>
       <div class="step"><i>3</i><div><b>Chat</b><p>Valeo AI: starters, then a conversation. Replies show text, a chart, Valeo cards (a referral is recorded, then feelvaleo.com opens), follow-up chips and an "Offline demo reply" label.</p></div><span class="st done">Built</span></div>
       <div class="step"><i>4</i><div><b>BioTwin and Menu</b><p>BioTwin shows the server twin. Tapping a system shows its drivers, with Ask Valeo and the Valeo item. Menu shows the member's name and employer, and a Valeo coach and tests row. Sign out ends the session.</p></div><span class="st done">Built</span></div>
-      <div class="step"><i>5</i><div><b>Voice</b><p>Still the Gemini server, without watch data. A later bridge: the voice server calls <code>/api/today</code> with the user's token.</p></div><span class="st">Open</span></div>
+      <div class="step"><i>5</i><div><b>Voice</b><p>The app sends the user's token as <code>valeoToken</code> in <code>session.start</code>. The voice server puts a snapshot of <code>/me</code>, <code>/today</code> and <code>/twin</code> into Gemini's instruction, and answers four tools from Valeo Business mid-conversation: <code>get_today</code>, <code>get_metric_history</code>, <code>get_body_system</code> and <code>get_valeo_recommendations</code>. With no token, or if Valeo can't answer, it falls back to the mock twin. Branch <code>feature/valeo-business-data</code> in valeo-voice-server.</p></div><span class="st done">Built</span></div>
     </div>
   </div></div>
 </section>
@@ -428,6 +428,15 @@ override fun getSomething(dayOffset: Double, promise: Promise) =
     <h1>Progress log</h1>
     <p class="lead">Newest first. Each working session adds an entry.</p>
     <div style="margin-top:28px">
+      <div class="log">
+        <p><time>22 Dec 2026</time> · BioTwin voice answers from Valeo data; twin build fixed</p>
+        <ul class="rules">
+          <li>Fixed: Build twin said the watch had no data, even when it was paired. Two causes. <code>ensureSession()</code> created a new member on every call, so the history, answers and twin went to different members. And the history upload only ran after a scan in the pairing sheet, while a watch reconnected at launch never shows up in a scan. Now the upload follows the watch's connection (<code>ensureWatchHistory</code>), and Today offers “Build my BioTwin” when no twin exists yet.</li>
+          <li>Voice: the voice server reads the user's Valeo data with their token. It uses a snapshot at session start plus four tools mid-conversation. It holds back Gemini's early <code>turnComplete</code> on tool calls, so answers aren't cut off.</li>
+          <li>Verified against real Gemini and a local valeo-business: the snapshot answer (sleep and plan), trend and recommendation tools, a live reading sent mid-session coming back through <code>get_today</code>, and the mock fallback with no token or a bad one. 36 app tests pass.</li>
+          <li>Open: merge and deploy valeo-voice-server (Render picks up <code>VALEO_API_URL</code> from render.yaml), then try it on the phone.</li>
+        </ul>
+      </div>
       <div class="log">
         <p><time>22 Dec 2026</time> · Valeo Business API (branch <code>feature/valeo-business-api</code>)</p>
         <ul class="rules">
