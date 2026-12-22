@@ -11,7 +11,10 @@ type Int32 = CodegenTypes.Int32;
 export type NativeProgressEvent = Readonly<{
   pct: Double; // 0..1 of the usable seconds needed
   elapsedSec: Double; // usable seconds so far
-  bpm: Double; // interim heart rate, 0 while unknown
+  bpm: Double; // interim heart-rate estimate, 0 while none
+  bpmValid: boolean; // bpm passes the quality check
+  brpm: Double; // interim breathing estimate, 0 while none
+  brpmValid: boolean; // brpm passes the quality check
 }>;
 
 export type NativeQualityEvent = Readonly<{

@@ -23,6 +23,16 @@ export interface ScanResult {
     frames: number;
     issues: QualityIssue[];
   };
+  /**
+   * Best guesses, also when a vital did not pass the quality check (then the
+   * field above is missing). Show these only with a clear "low confidence"
+   * label: a weak signal can put the peak on noise. Missing when the core
+   * found no peak at all.
+   */
+  estimates: {
+    heartRate?: Vital;
+    respiratoryRate?: Vital;
+  };
   durationSec: number;
   algorithm: string;
 }
@@ -40,8 +50,18 @@ export interface ScanProgress {
   pct: number;
   /** Usable seconds so far (frames with a face, still, in good light). */
   elapsedSec: number;
-  /** Interim heart rate, once the core has one. */
+  /** Interim heart rate, once it passes the quality check. */
   heartRate?: number;
+  /** Interim breathing rate, once it passes the quality check. */
+  respiratoryRate?: number;
+  /**
+   * Interim best guesses, also below the quality check. They jump around
+   * early in a scan: show them only with a "low confidence" label.
+   */
+  estimates: {
+    heartRate?: number;
+    respiratoryRate?: number;
+  };
 }
 
 export interface ScanError {
