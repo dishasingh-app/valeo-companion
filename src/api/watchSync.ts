@@ -17,8 +17,10 @@ const MAX_PER_REQUEST = 5000;
 const HOUR = 3600_000;
 // Before reading days of history, one quick command proves the watch answers.
 const ALIVE_CHECK_MS = 10_000;
+// No single metric may hold the rest up for longer than this.
+const METRIC_MS = 25_000;
 // After this long, the remaining metrics are skipped and what was read is sent.
-const BACKFILL_BUDGET_MS = 120_000;
+const BACKFILL_BUDGET_MS = 75_000;
 
 export class WatchNotRespondingError extends Error {
   constructor() {
@@ -99,7 +101,8 @@ export type BackfillState =
   | { phase: 'idle' }
   | { phase: 'reading'; step: string }
   | { phase: 'uploading' }
-  | { phase: 'done'; stored: number }
+  /** Uploaded. missing lists what the watch didn't give (partial history). */
+  | { phase: 'done'; stored: number; missing?: string[] }
   | { phase: 'failed'; message: string }
   /** No watch is connected to the phone, so there is nothing to read. */
   | { phase: 'noWatch' };
@@ -113,6 +116,7 @@ const backfillListeners = new Set<(s: BackfillState) => void>();
 
 function setBackfill(s: BackfillState) {
   backfillState = s;
+  log(`backfill state: ${s.phase}`, s);
   backfillListeners.forEach(l => l(s));
 }
 
@@ -191,71 +195,97 @@ export function linkWatch(
         name: device.name,
         battery: device.batteryLevel,
       });
-      const failed: string[] = [];
+      // Take whatever the watch gives and move on: a slow, flat or departing
+      // watch must never hold the BioTwin up.
+      const missing: string[] = [];
       const { samples, totals, battery } = await withWatch(async () => {
         setBackfill({ phase: 'reading', step: 'checking the watch' });
-        // A watch with a flat battery, or held by another app, accepts no
-        // commands: every day would time out, one by one, for minutes.
         const level = await within(provider.battery(), ALIVE_CHECK_MS).catch(
-          () => {
-            throw new WatchNotRespondingError();
-          },
+          () => undefined,
         );
-        const started = Date.now();
         const now = new Date();
         const from = (days: number) => startOfLocalDay(days - 1, now);
+        const metrics: [string, () => Promise<HealthSample[]>][] = [
+          ['steps', () => provider.getSamples('steps', from(7), now)],
+          [
+            'sleep',
+            () =>
+              provider.getSamples(
+                'sleep',
+                new Date(from(7).getTime() - 6 * HOUR),
+                now,
+              ),
+          ],
+          ['stress', () => provider.getSamples('stress', from(7), now)],
+          ['blood oxygen', () => provider.getSamples('spo2', from(7), now)],
+          ['heart rate', () => provider.getSamples('heartRate', from(3), now)],
+        ];
+        log(`backfill: watch battery ${level ?? 'no answer'}`);
+        if (level === undefined) {
+          // A flat watch, or one held by another app, accepts no commands:
+          // every day would time out, one by one, for minutes.
+          log('backfill: the watch is not answering, skipping its history');
+          missing.push(...metrics.map(([step]) => step));
+          return { samples: [], totals: undefined, battery: undefined };
+        }
+        const started = Date.now();
         const out: HealthSample[] = [];
-        // One metric at a time: the watch answers commands serially. A metric
-        // that fails is skipped, so one bad read doesn't lose the rest.
-        const read = async (
-          step: string,
-          fn: () => Promise<HealthSample[]>,
-        ) => {
+        // One metric at a time: the watch answers commands serially.
+        for (const [step, fn] of metrics) {
           if (Date.now() - started > BACKFILL_BUDGET_MS) {
             log(`backfill: out of time, skipping ${step}`);
-            failed.push(step);
-            return;
+            missing.push(step);
+            continue;
+          }
+          if (!provider.isConnected()) {
+            log(`backfill: watch disconnected, skipping ${step}`);
+            missing.push(step);
+            continue;
           }
           setBackfill({ phase: 'reading', step });
           try {
-            out.push(...(await fn()));
+            const metricStarted = Date.now();
+            const got = await within(fn(), METRIC_MS);
+            out.push(...got);
+            log(
+              `backfill: ${step} ${got.length} samples in ${
+                Date.now() - metricStarted
+              } ms`,
+            );
           } catch (e) {
             log(`backfill: ${step} failed`, e);
-            failed.push(step);
+            missing.push(step);
           }
-        };
-        await read('steps', () => provider.getSamples('steps', from(7), now));
-        await read('sleep', () =>
-          provider.getSamples(
-            'sleep',
-            new Date(from(7).getTime() - 6 * HOUR),
-            now,
-          ),
-        );
-        await read('stress', () => provider.getSamples('stress', from(7), now));
-        await read('blood oxygen', () =>
-          provider.getSamples('spo2', from(7), now),
-        );
-        await read('heart rate', () =>
-          provider.getSamples('heartRate', from(3), now),
-        );
+        }
         return {
           samples: out,
-          totals: await provider.todayTotals().catch(() => undefined),
+          totals: provider.isConnected()
+            ? await within(provider.todayTotals(), ALIVE_CHECK_MS).catch(
+                () => undefined,
+              )
+            : undefined,
           battery: level,
         };
       });
-      if (!samples.length) {
-        throw new Error(
-          failed.length
-            ? `Could not read ${failed.join(', ')} from the watch`
-            : 'The watch has no recorded data yet',
-        );
+      if (!samples.length && !totals) {
+        throw battery === undefined
+          ? new WatchNotRespondingError()
+          : new Error(
+              missing.length
+                ? `Could not read ${missing.join(', ')} from the watch`
+                : 'The watch has no recorded data yet',
+            );
       }
+      if (missing.length) log(`backfill: partial, missing ${missing.join(', ')}`);
       setBackfill({ phase: 'uploading' });
       const stored = await uploadSamples(samples, { totals, battery, device });
-      backfilledFor = token;
-      setBackfill({ phase: 'done', stored });
+      // A partial history is read again next time; a full one only once.
+      if (!missing.length) backfilledFor = token;
+      setBackfill({
+        phase: 'done',
+        stored,
+        ...(missing.length ? { missing } : {}),
+      });
     } catch (e) {
       log('backfill failed', e);
       setBackfill({ phase: 'failed', message: (e as Error).message });
