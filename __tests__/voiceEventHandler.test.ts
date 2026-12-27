@@ -136,4 +136,67 @@ describe('VoiceEventHandler', () => {
     expect(h.transcript).toHaveLength(1);
     expect(h.conversationState()).toBe('listening');
   });
+
+  const coach = {
+    id: 'coach',
+    type: 'coach_consultation',
+    icon: 'person',
+    tone: 'green',
+    kicker: 'Coach consultation',
+    title: 'Talk to a Valeo Health Coach',
+    detail: '',
+    priceLabel: 'Free with any blood test',
+    cta: 'Book on Valeo',
+    url: 'https://feelvaleo.com/en-ae/valeo-health-coach',
+  };
+
+  it('puts a card with its answer, whether it comes before or during the words', () => {
+    const h = new VoiceEventHandler(clock().now);
+    h.onServerEvent({ type: 'valeo.card', item: coach });
+    expect(h.transcript).toHaveLength(0); // waits for the answer
+    h.onServerEvent({ type: 'assistant.transcript', delta: 'A coach could ' });
+    h.onServerEvent({
+      type: 'valeo.card',
+      item: { ...coach, id: 'full_body' },
+    });
+    h.onServerEvent({ type: 'assistant.transcript', delta: 'help.' });
+    h.onServerEvent({ type: 'assistant.turn_complete' });
+    expect(h.transcript).toHaveLength(1);
+    expect(h.transcript[0].text).toBe('A coach could help.');
+    expect(h.transcript[0].cards?.map(c => c.id)).toEqual([
+      'coach',
+      'full_body',
+    ]);
+  });
+
+  it('still shows a card when no words follow it', () => {
+    const h = new VoiceEventHandler(clock().now);
+    h.onServerEvent({ type: 'valeo.card', item: coach });
+    h.onServerEvent({ type: 'assistant.turn_complete' });
+    expect(h.transcript).toMatchObject([{ text: '', cards: [coach] }]);
+  });
+
+  it('drops a card from an answer the user stopped', () => {
+    const h = new VoiceEventHandler(clock().now);
+    h.acceptAudio();
+    h.interruptLocally();
+    h.onServerEvent({ type: 'valeo.card', item: coach });
+    h.onServerEvent({ type: 'assistant.interrupted', source: 'client' });
+    expect(h.transcript).toHaveLength(0);
+  });
+
+  it('shows a tapped question as the user turn and waits for the answer', () => {
+    const c = clock();
+    const h = new VoiceEventHandler(c.now);
+    c.advance(5_000);
+    h.onUserText('Plan my week');
+    expect(h.transcript).toMatchObject([
+      { role: 'user', text: 'Plan my week', final: true },
+    ]);
+    expect(h.conversationState()).toBe('processing');
+    h.onServerEvent({ type: 'assistant.transcript', delta: 'Sure.' });
+    h.onServerEvent({ type: 'assistant.turn_complete' });
+    expect(h.transcript.map(t => t.text)).toEqual(['Plan my week', 'Sure.']);
+    expect(h.conversationState()).toBe('listening');
+  });
 });

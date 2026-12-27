@@ -38,6 +38,8 @@ export class VoiceSessionManager {
   private tickTimer: ReturnType<typeof setTimeout> | null = null;
   private appStateSub: NativeEventSubscription | null = null;
   private pausedForBackground = false;
+  /** A question tapped before the session was live; sent once it is. */
+  private pendingText: string | null = null;
 
   private readonly handler = new VoiceEventHandler();
   private readonly audio: AudioManager;
@@ -141,6 +143,7 @@ export class VoiceSessionManager {
     this.appStateSub = null;
     this.handler.resetTurn();
     this.resumeId = null;
+    this.pendingText = null;
     this.muted = false;
     this.publish();
   }
@@ -170,9 +173,18 @@ export class VoiceSessionManager {
     this.publish();
   }
 
+  /** Asks a question as text, starting the conversation first if needed. */
   sendText(text: string) {
-    if (this.phase === 'live' && text.trim())
-      this.socket?.send({ type: 'text.message', text: text.trim() });
+    const question = text.trim();
+    if (!question) return;
+    if (this.phase !== 'live') {
+      this.pendingText = question;
+      this.start(); // does nothing when already connecting
+      return;
+    }
+    this.socket?.send({ type: 'text.message', text: question });
+    this.handler.onUserText(question);
+    this.publish();
   }
 
   // ------------------------------------------------------------- connection
@@ -221,6 +233,11 @@ export class VoiceSessionManager {
         this.attempt = 0;
         this.phase = 'live';
         if (!this.muted && !this.pausedForBackground) this.startMic();
+        if (this.pendingText) {
+          const question = this.pendingText;
+          this.pendingText = null;
+          this.sendText(question);
+        }
         this.publish();
         return;
       case 'session.error':
@@ -378,7 +395,8 @@ function sameTranscript(
       x.id !== y.id ||
       x.text !== y.text ||
       x.final !== y.final ||
-      x.interrupted !== y.interrupted
+      x.interrupted !== y.interrupted ||
+      x.cards?.length !== y.cards?.length
     )
       return false;
   }

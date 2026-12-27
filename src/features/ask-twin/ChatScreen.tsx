@@ -19,23 +19,17 @@ import {
   SmallButton,
   T,
 } from '../../components/ui';
+import { ValeoItemCard } from '../../components/ValeoItemCard';
 import { ServerChart } from '../../components/ServerChart';
 import { colors, radius, spacing } from '../../theme';
 import type { RootStackParamList } from '../../navigation/types';
 import { Composer } from './Composer';
 import { api, ensureSession, errorCode, errorMessage } from '../../api/client';
-import { toIcon } from '../../api/icons';
+import { useStarters } from '../../api/useStarters';
 import { openValeoItem } from '../../api/valeoLinks';
 import type { ChatMessage, ValeoItem } from '../../api/valeoBusinessApi';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Chat'>;
-
-// Until the server answers with starters of its own.
-const FALLBACK_STARTERS = [
-  'How did I sleep last night?',
-  'Is my heart rate OK?',
-  'What should I focus on today?',
-];
 
 type Entry =
   | { kind: 'user'; id: string; text: string }
@@ -51,7 +45,7 @@ const key = () => String(++nextId);
 export function ChatScreen({ navigation, route }: Props) {
   const first = route.params?.prompt;
   const [entries, setEntries] = useState<Entry[]>([]);
-  const [starters, setStarters] = useState<string[]>(FALLBACK_STARTERS);
+  const starters = useStarters();
   const [thinking, setThinking] = useState(false);
   const conversationId = useRef<number | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
@@ -91,13 +85,6 @@ export function ChatScreen({ navigation, route }: Props) {
     },
     [thinking],
   );
-
-  useEffect(() => {
-    ensureSession()
-      .then(() => api.starters())
-      .then(r => r.starters.length && setStarters(r.starters))
-      .catch(() => {});
-  }, []);
 
   useEffect(() => {
     if (first && !sentFirst.current) {
@@ -246,29 +233,7 @@ function Reply({
       ) : null}
 
       {(m.recommendations ?? []).map(item => (
-        <Card key={item.id} style={s.rec} onPress={() => onItem(item)}>
-          <IconCircle
-            name={toIcon(item.icon, 'flask')}
-            size={44}
-            color={item.tone === 'orange' ? colors.orange : colors.teal}
-          />
-          <View style={s.flex}>
-            <T
-              v="small"
-              color={item.tone === 'orange' ? colors.orange : colors.teal}
-            >
-              {item.kicker}
-            </T>
-            <T>{item.title}</T>
-            <T v="small" color={colors.inkFaint}>
-              {item.priceLabel || item.detail}
-            </T>
-          </View>
-          <SmallButton
-            label={item.cta || 'Open'}
-            onPress={() => onItem(item)}
-          />
-        </Card>
+        <ValeoItemCard key={item.id} item={item} onPress={() => onItem(item)} />
       ))}
     </View>
   );
@@ -316,7 +281,6 @@ const s = StyleSheet.create({
   },
   from: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   chart: { gap: spacing.md },
-  rec: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   errorCard: { gap: spacing.sm, alignItems: 'flex-start' },
   quickRow: { flexGrow: 0 },
   quick: { gap: 8, paddingVertical: spacing.sm },

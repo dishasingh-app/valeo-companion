@@ -1,10 +1,13 @@
 import React, { useCallback } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Backdrop, Chip, Screen, T } from '../../../components/ui';
+import { Backdrop, Chip, Screen, SmallButton, T } from '../../../components/ui';
 import { Icon } from '../../../components/Icon';
 import { colors, spacing } from '../../../theme';
 import type { RootStackParamList } from '../../../navigation/types';
+import { useAppState } from '../../../state/AppState';
+import { useStarters } from '../../../api/useStarters';
+import { openValeoItem } from '../../../api/valeoLinks';
 import { useVoiceSession } from '../hooks/useVoiceSession';
 import { VoiceOrb } from '../components/VoiceOrb';
 import { VoiceControls } from '../components/VoiceControls';
@@ -12,9 +15,6 @@ import { TranscriptView } from '../components/TranscriptView';
 import type { VoiceState } from '../types/voice.types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Voice'>;
-
-// Fictional demo user; matches valeo-voice-server/src/data/mockTwin.json.
-const USER_NAME = 'Omar';
 
 function statusLine(
   state: VoiceState,
@@ -45,6 +45,16 @@ function statusLine(
 export function VoiceScreen({ navigation }: Props) {
   const v = useVoiceSession();
   const { manager } = v;
+  const { member } = useAppState();
+  const hi = member?.firstName ? `Hi ${member.firstName}` : 'Hi';
+  const starters = useStarters();
+  // Only while BioTwin is waiting for a question, and never one already asked.
+  const suggestions =
+    v.state === 'idle' || v.state === 'listening'
+      ? starters.filter(
+          q => !v.transcript.some(t => t.role === 'user' && t.text === q),
+        )
+      : [];
   const live = v.state !== 'idle' && v.state !== 'error';
 
   const close = useCallback(() => {
@@ -87,9 +97,7 @@ export function VoiceScreen({ navigation }: Props) {
 
       <View style={s.greeting}>
         <T v="title" style={s.center}>
-          {v.transcript.length
-            ? `Hi ${USER_NAME}`
-            : `Hi ${USER_NAME}, how are you feeling?`}
+          {v.transcript.length ? hi : `${hi}, how are you feeling?`}
         </T>
         <T
           v="small"
@@ -129,10 +137,25 @@ export function VoiceScreen({ navigation }: Props) {
         ) : null}
         <TranscriptView
           entries={v.transcript}
+          onCard={item => openValeoItem(item.id, 'voice', item.url)}
           placeholder={
-            v.state === 'idle' ? 'Try “How did I sleep last night?”' : undefined
+            v.state === 'idle'
+              ? 'Tap a question below, or just talk'
+              : undefined
           }
         />
+      </View>
+
+      <View style={s.suggestions}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={s.suggestionRow}
+        >
+          {suggestions.map(q => (
+            <SmallButton key={q} label={q} dark onPress={() => v.sendText(q)} />
+          ))}
+        </ScrollView>
       </View>
 
       <View style={s.controls}>
@@ -164,6 +187,13 @@ const s = StyleSheet.create({
   status: { minHeight: 18 },
   orb: { alignItems: 'center', marginVertical: -spacing.md },
   transcript: { flex: 1, minHeight: 120 },
+  // Fixed height, so the screen doesn't jump when suggestions come and go.
+  suggestions: { height: 52, marginHorizontal: -spacing.lg },
+  suggestionRow: {
+    gap: 8,
+    alignItems: 'center',
+    paddingHorizontal: spacing.lg,
+  },
   errorBox: {
     flexDirection: 'row',
     gap: 10,

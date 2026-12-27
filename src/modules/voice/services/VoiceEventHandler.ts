@@ -19,6 +19,8 @@ export type HandlerEffect = 'flush_playback';
 export class VoiceEventHandler {
   transcript: TranscriptEntry[] = [];
   private nextId = 1;
+  /** Cards that arrived before the first words of their answer. */
+  private pendingCards: NonNullable<TranscriptEntry['cards']> = [];
 
   /** User has spoken since the last answer started. */
   private userTurnOpen = false;
@@ -37,11 +39,13 @@ export class VoiceEventHandler {
 
   reset() {
     this.transcript = [];
+    this.pendingCards = [];
     this.resetTurn();
   }
 
   /** After a reconnect the old in-flight answer is gone; keep the transcript. */
   resetTurn() {
+    this.placePendingCards();
     this.closeOpen('user');
     this.closeOpen('assistant');
     this.userTurnOpen = false;
@@ -76,18 +80,37 @@ export class VoiceEventHandler {
         if (e.source === 'client') this.discardAudio = false; // server now drops the rest
         const last = this.openEntry('assistant');
         if (last) last.interrupted = true;
+        this.placePendingCards();
         this.closeOpen('assistant');
         this.assistantTurnOpen = false;
         this.interruptedAt = this.now();
         return ['flush_playback'];
       }
+      case 'valeo.card': {
+        if (this.discardAudio) return []; // part of the answer the user stopped
+        const open = this.openEntry('assistant');
+        if (open) this.addCards(open, [e.item]);
+        else this.pendingCards.push(e.item);
+        return [];
+      }
       case 'assistant.turn_complete':
+        this.placePendingCards();
         this.closeOpen('assistant');
         this.assistantTurnOpen = false;
         return [];
       default:
         return [];
     }
+  }
+
+  /** A question sent as text (a tapped suggestion). The server doesn't echo it. */
+  onUserText(text: string) {
+    this.closeOpen('assistant');
+    this.closeOpen('user');
+    this.append('user', text);
+    this.closeOpen('user');
+    this.vadSpeaking = null;
+    this.userTurnOpen = true;
   }
 
   /** Whether an incoming assistant audio frame should be played. */
@@ -169,8 +192,32 @@ export class VoiceEventHandler {
     if (!open) return;
     open.final = true;
     open.text = open.text.trim();
-    if (!open.text && !open.interrupted)
+    if (!open.text && !open.interrupted && !open.cards)
       this.transcript = this.transcript.filter(t => t !== open);
+  }
+
+  private addCards(entry: TranscriptEntry, cards: typeof this.pendingCards) {
+    const updated = { ...entry, cards: [...(entry.cards ?? []), ...cards] };
+    this.transcript = this.transcript.map(t => (t === entry ? updated : t));
+  }
+
+  /** The answer ended without words after its card: show the card anyway. */
+  private placePendingCards() {
+    if (!this.pendingCards.length) return;
+    const cards = this.pendingCards;
+    this.pendingCards = [];
+    const open = this.openEntry('assistant');
+    if (open) return this.addCards(open, cards);
+    this.transcript = [
+      ...this.transcript,
+      {
+        id: this.nextId++,
+        role: 'assistant' as const,
+        text: '',
+        final: true,
+        cards,
+      },
+    ].slice(-MAX_ENTRIES);
   }
 
   private append(role: TranscriptEntry['role'], delta: string) {
@@ -182,9 +229,16 @@ export class VoiceEventHandler {
       this.transcript = this.transcript.map(t => (t === open ? updated : t));
       return;
     }
-    this.transcript = [
-      ...this.transcript,
-      { id: this.nextId++, role, text: delta.trimStart(), final: false },
-    ].slice(-MAX_ENTRIES);
+    const entry: TranscriptEntry = {
+      id: this.nextId++,
+      role,
+      text: delta.trimStart(),
+      final: false,
+    };
+    if (role === 'assistant' && this.pendingCards.length) {
+      entry.cards = this.pendingCards;
+      this.pendingCards = [];
+    }
+    this.transcript = [...this.transcript, entry].slice(-MAX_ENTRIES);
   }
 }

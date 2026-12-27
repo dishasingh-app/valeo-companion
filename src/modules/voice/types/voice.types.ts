@@ -1,3 +1,5 @@
+import type { ValeoCardItem } from '../../../components/ValeoItemCard';
+
 // ---------------------------------------------------------------------------
 // Wire protocol with valeo-voice-server.
 // Mirror of valeo-voice-server/src/types/voice.types.ts — keep in step.
@@ -55,6 +57,8 @@ export type ServerEvent =
   | { type: 'assistant.speaking'; speaking: boolean }
   | { type: 'assistant.interrupted'; source: 'user_speech' | 'client' }
   | { type: 'assistant.turn_complete' }
+  /** Show this Valeo coach session or blood test with the current answer. */
+  | { type: 'valeo.card'; item: ValeoCardItem }
   | {
       type: 'session.error';
       code: SessionErrorCode;
@@ -85,6 +89,8 @@ export type TranscriptEntry = {
   /** Turn finished (assistant turn_complete / user turn answered). */
   final: boolean;
   interrupted?: boolean;
+  /** Valeo cards suggested in this answer. */
+  cards?: ValeoCardItem[];
 };
 
 export type VoiceError = {
