@@ -59,11 +59,17 @@ export function FaceScanView({
       durationSec={Math.round(durationSec)}
       debugOverlay={debugOverlay}
       onScanProgress={e => {
-        const { pct, elapsedSec, bpm } = e.nativeEvent;
+        const { pct, elapsedSec, bpm, bpmValid, brpm, brpmValid } =
+          e.nativeEvent;
         onProgress?.({
           pct,
           elapsedSec,
-          heartRate: bpm > 0 ? bpm : undefined,
+          heartRate: bpm > 0 && bpmValid ? bpm : undefined,
+          respiratoryRate: brpm > 0 && brpmValid ? brpm : undefined,
+          estimates: {
+            heartRate: bpm > 0 ? bpm : undefined,
+            respiratoryRate: brpm > 0 ? brpm : undefined,
+          },
         });
       }}
       onScanQuality={e => {

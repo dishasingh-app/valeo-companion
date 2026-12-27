@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
@@ -36,6 +37,13 @@ class FaceScanView(private val reactContext: ThemedReactContext) :
     implementationMode = PreviewView.ImplementationMode.COMPATIBLE
     scaleType = PreviewView.ScaleType.FILL_CENTER
   }
+  // Last preview frame, kept on screen after a scan so the user sees their
+  // own face under the results instead of a black box. In memory only; it is
+  // never saved and is dropped when the next scan starts.
+  private val frozen = ImageView(reactContext).apply {
+    scaleType = ImageView.ScaleType.CENTER_CROP
+    visibility = GONE
+  }
   private val overlay = RegionOverlay(reactContext)
 
   private var active = false
@@ -45,6 +53,7 @@ class FaceScanView(private val reactContext: ThemedReactContext) :
 
   init {
     addView(previewView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    addView(frozen, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     addView(overlay, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
   }
 
@@ -93,20 +102,26 @@ class FaceScanView(private val reactContext: ThemedReactContext) :
       return
     }
     overlay.clear()
+    frozen.setImageDrawable(null)
+    frozen.visibility = GONE
     pipeline = FaceScanPipeline(context, owner, previewView, durationSec, this).also { it.start() }
   }
 
   private fun stopPipeline() {
+    overlay.clear() // no skin boxes left over a stopped camera
     pipeline?.stop()
     pipeline = null
   }
 
   // ----------------------------------------------- pipeline callbacks
 
-  override fun onProgress(pct: Double, usableSec: Double, bpm: Double) = emit("topScanProgress") {
+  override fun onProgress(pct: Double, usableSec: Double, live: FaceScanPipeline.Live) = emit("topScanProgress") {
     putDouble("pct", pct)
     putDouble("elapsedSec", usableSec)
-    putDouble("bpm", bpm)
+    putDouble("bpm", live.bpm)
+    putBoolean("bpmValid", live.bpmValid)
+    putDouble("brpm", live.brpm)
+    putBoolean("brpmValid", live.brpmValid)
   }
 
   override fun onQuality(issue: String) = emit("topScanQuality") { putString("issue", issue) }
@@ -126,8 +141,18 @@ class FaceScanView(private val reactContext: ThemedReactContext) :
       putDouble("usableSeconds", result.usableSeconds)
       putString("algorithm", FaceScanCore.algorithm)
     }
-    // Scan finished: release the camera.
-    post { stopPipeline() }
+    // Scan finished: keep the last frame on screen, then release the camera.
+    post {
+      freezeFrame()
+      stopPipeline()
+    }
+  }
+
+  /** Main thread. Copies what the preview shows now (already mirrored and cropped). */
+  private fun freezeFrame() {
+    val frame = runCatching { previewView.bitmap }.getOrNull() ?: return
+    frozen.setImageBitmap(frame)
+    frozen.visibility = VISIBLE
   }
 
   override fun onError(code: String, message: String) {

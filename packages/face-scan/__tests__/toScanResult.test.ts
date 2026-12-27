@@ -21,6 +21,10 @@ describe('toScanResult', () => {
     expect(r.heartRate).toBeUndefined();
     expect(r.respiratoryRate).toBeUndefined();
     expect(r.quality.issues).toEqual(['lowSignal']);
+    expect(r.estimates).toEqual({
+      heartRate: undefined,
+      respiratoryRate: undefined,
+    });
     expect(r.quality.frames).toBe(901);
     expect(r.durationSec).toBe(30);
     expect(r.algorithm).toBe('none');
@@ -45,6 +49,28 @@ describe('toScanResult', () => {
     expect(r.respiratoryRate).toEqual({ value: 14, confidence: 0.6 });
     expect(r.quality.issues).toEqual([]);
     expect(r.quality.snr).toBe(6.5);
+  });
+
+  it('keeps a below-threshold peak as an estimate only', () => {
+    const r = toScanResult(
+      {
+        ...base,
+        heartRateBpm: 92,
+        heartRateConfidence: 0.2,
+        respiratoryRateBrpm: 8.5,
+        respiratoryRateConfidence: 0.1,
+        snr: -1.5,
+      },
+      'pos-v1',
+    );
+    expect(r.heartRate).toBeUndefined();
+    expect(r.respiratoryRate).toBeUndefined();
+    expect(r.estimates.heartRate).toEqual({ value: 92, confidence: 0.2 });
+    expect(r.estimates.respiratoryRate).toEqual({
+      value: 8.5,
+      confidence: 0.1,
+    });
+    expect(r.quality.issues).toEqual(['lowSignal']);
   });
 
   it('reports no issues for an empty trace', () => {

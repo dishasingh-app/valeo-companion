@@ -25,6 +25,19 @@ export function toScanResult(
       frames: n.frames,
       issues,
     },
+    estimates: {
+      heartRate:
+        n.heartRateBpm > 0
+          ? { value: n.heartRateBpm, confidence: n.heartRateConfidence }
+          : undefined,
+      respiratoryRate:
+        n.respiratoryRateBrpm > 0
+          ? {
+              value: n.respiratoryRateBrpm,
+              confidence: n.respiratoryRateConfidence,
+            }
+          : undefined,
+    },
     durationSec: n.durationSec,
     algorithm,
   };
