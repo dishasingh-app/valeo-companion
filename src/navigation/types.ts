@@ -3,6 +3,7 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 // Onboarding flow from slide 2: about four minutes to a live BioTwin.
 export type OnboardingStackParamList = {
   Welcome: undefined;
+  AboutYou: undefined;
   ConnectDevice: undefined;
   PairDevice: undefined;
   FaceScan: undefined;

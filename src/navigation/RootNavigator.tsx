@@ -22,6 +22,7 @@ import {
   RevealScreen,
   WelcomeScreen,
 } from '../features/onboarding/OnboardingScreens';
+import { AboutYouScreen } from '../features/onboarding/AboutYouScreen';
 import { TodayScreen } from '../features/today/TodayScreen';
 import { BioTwinScreen } from '../features/biotwin/BioTwinScreen';
 import { ChatScreen } from '../features/ask-twin/ChatScreen';
@@ -62,6 +63,7 @@ function OnboardingNavigator() {
   return (
     <Onboarding.Navigator screenOptions={stackOptions}>
       <Onboarding.Screen name="Welcome" component={WelcomeScreen} />
+      <Onboarding.Screen name="AboutYou" component={AboutYouScreen} />
       <Onboarding.Screen name="ConnectDevice" component={ConnectDeviceScreen} />
       <Onboarding.Screen
         name="PairDevice"

@@ -115,6 +115,36 @@ describe('session storage', () => {
     expect(await client.ensureSession()).toBe('one');
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+
+  const details = { firstName: 'Mira', dob: '1995-04-02', sex: 'female' };
+  const created = (fetch: jest.Mock) =>
+    fetch.mock.calls
+      .filter(([url, o]) => /\/session$/.test(url) && o.method === 'POST')
+      .map(([, o]) => JSON.parse(o.body).profile);
+
+  test('creates one member with the onboarding details, shared by later steps', async () => {
+    const fetch = mockFetch(201, { token: 'new', member: { id: 1 } });
+    const client = require('../src/api/client');
+    await Promise.all([client.startSession(details), client.ensureSession()]);
+    expect(created(fetch)).toEqual([details]);
+  });
+
+  test('replaces an earlier session instead of keeping its details', async () => {
+    const fetch = mockFetch(201, { token: 'x', member: { id: 1 } });
+    const client = require('../src/api/client');
+    await client.ensureSession();
+    await client.startSession(details);
+    expect(created(fetch)).toEqual([undefined, details]);
+  });
+
+  test('keeps the details for a retry when the server is unreachable', async () => {
+    const fetch = mockFetch(201, { token: 'x', member: { id: 1 } });
+    fetch.mockRejectedValueOnce(new Error('offline'));
+    const client = require('../src/api/client');
+    await expect(client.startSession(details)).rejects.toThrow();
+    expect(await client.ensureSession()).toBe('x');
+    expect(created(fetch)).toEqual([details, details]);
+  });
 });
 
 describe('helpers', () => {

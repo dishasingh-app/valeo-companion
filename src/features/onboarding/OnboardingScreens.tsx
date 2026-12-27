@@ -155,12 +155,7 @@ export function WelcomeScreen({ navigation }: P<'Welcome'>) {
         <PrimaryButton
           label="Build my BioTwin"
           hint="4 min"
-          onPress={() => {
-            // Create the member on the Valeo server now, so pairing can upload
-            // straight away. Offline is fine: later steps retry.
-            ensureSession().catch(() => {});
-            navigation.navigate('ConnectDevice');
-          }}
+          onPress={() => navigation.navigate('AboutYou')}
         />
         <T v="small" color={colors.inkFaint} style={s.center}>
           Your employer only sees anonymised group data.
