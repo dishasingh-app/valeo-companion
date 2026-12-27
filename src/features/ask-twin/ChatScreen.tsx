@@ -4,7 +4,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  StyleSheet,
   View,
   type ScrollViewInstance,
 } from 'react-native';
@@ -14,14 +13,14 @@ import {
   Card,
   Chip,
   IconCircle,
-  Orb,
   Screen,
   SmallButton,
   T,
 } from '../../components/ui';
+import { VMark } from '../../components/marks';
 import { ValeoItemCard } from '../../components/ValeoItemCard';
 import { ServerChart } from '../../components/ServerChart';
-import { colors, radius, spacing } from '../../theme';
+import { makeStyles, spacing, useTheme } from '../../theme';
 import type { RootStackParamList } from '../../navigation/types';
 import { Composer } from './Composer';
 import { api, ensureSession, errorCode, errorMessage } from '../../api/client';
@@ -43,6 +42,8 @@ const key = () => String(++nextId);
 // member's own watch data (Claude on Bedrock when the server has keys, rule-based
 // offline replies otherwise), with a chart and Valeo coach or test cards.
 export function ChatScreen({ navigation, route }: Props) {
+  const { colors } = useTheme();
+  const s = useStyles();
   const first = route.params?.prompt;
   const [entries, setEntries] = useState<Entry[]>([]);
   const starters = useStarters();
@@ -108,8 +109,13 @@ export function ChatScreen({ navigation, route }: Props) {
     <Screen edges={['top', 'bottom']} style={s.body}>
       <View style={s.head}>
         <BackButton onPress={navigation.goBack} />
-        <T>Valeo AI</T>
-        <IconCircle name="history" size={32} color={colors.inkMuted} />
+        <T v="heading">Valeo AI</T>
+        <IconCircle
+          name="history"
+          size={44}
+          bg="transparent"
+          color={colors.inkMuted}
+        />
       </View>
 
       <KeyboardAvoidingView
@@ -124,7 +130,7 @@ export function ChatScreen({ navigation, route }: Props) {
         >
           {entries.length === 0 && !thinking && (
             <View style={s.empty}>
-              <Orb size={56} id="chat-empty-orb" />
+              <VMark size={72} color={colors.rings} />
               <T color={colors.inkMuted} style={s.center}>
                 Ask about your sleep, heart rate, activity or today's plan.
                 Answers use your own watch data.
@@ -153,7 +159,7 @@ export function ChatScreen({ navigation, route }: Props) {
 
           {thinking && (
             <View style={s.from}>
-              <Orb size={14} id="chat-typing-orb" />
+              <Mark />
               <ActivityIndicator size="small" color={colors.inkMuted} />
               <T v="small" color={colors.inkMuted}>
                 Valeo is reading your data…
@@ -170,7 +176,7 @@ export function ChatScreen({ navigation, route }: Props) {
             contentContainerStyle={s.quick}
           >
             {chips.map(q => (
-              <SmallButton key={q} label={q} dark onPress={() => send(q)} />
+              <SmallButton key={q} label={q} outline onPress={() => send(q)} />
             ))}
           </ScrollView>
         )}
@@ -191,14 +197,14 @@ function Reply({
   m: ChatMessage;
   onItem: (item: ValeoItem) => void;
 }) {
+  const { colors } = useTheme();
+  const s = useStyles();
   const lines = m.text.split('\n').filter(l => l.trim());
   return (
     <View style={s.reply}>
       <View style={s.from}>
-        <Orb size={14} id={`orb-${m.id}`} />
-        <T v="small" color={colors.inkMuted}>
-          Valeo
-        </T>
+        <Mark />
+        <T v="label">Valeo</T>
         {m.source?.mode === 'offline' && <Chip label="Offline demo reply" />}
       </View>
       {lines.map((l, i) => (
@@ -206,9 +212,9 @@ function Reply({
       ))}
 
       {m.chart && m.chart.values.some(v => v != null) ? (
-        <Card style={s.chart}>
+        <Card plain style={s.chart}>
           <View style={s.between}>
-            <T v="small" color={colors.inkMuted}>
+            <T v="label" style={s.flex}>
               {m.chart.label}
               {m.chart.per ? ` · ${m.chart.per}` : ''}
             </T>
@@ -221,13 +227,12 @@ function Reply({
             labels={m.chart.days}
             values={m.chart.values}
             range={m.chart.baseline}
-            color={m.chart.kind === 'bars' ? colors.teal : colors.orange}
           />
         </Card>
       ) : null}
 
       {m.grounding ? (
-        <T v="small" color={colors.inkFaint}>
+        <T v="small" color={colors.inkMuted}>
           {m.grounding}
         </T>
       ) : null}
@@ -239,16 +244,23 @@ function Reply({
   );
 }
 
+function Mark() {
+  const { colors } = useTheme();
+  return <VMark size={22} color={colors.icon} lines={4} step={0.2} />;
+}
+
 function Bubble({ text }: { text: string }) {
+  const { colors } = useTheme();
+  const s = useStyles();
   return (
     <View style={s.bubble}>
-      <T v="small">{text}</T>
+      <T color={colors.onAccent}>{text}</T>
     </View>
   );
 }
 
-const s = StyleSheet.create({
-  body: { paddingHorizontal: spacing.md },
+const useStyles = makeStyles(({ colors }) => ({
+  body: { paddingHorizontal: 20 },
   flex: { flex: 1 },
   center: { textAlign: 'center' },
   between: {
@@ -270,18 +282,20 @@ const s = StyleSheet.create({
     marginTop: spacing.xl,
     paddingHorizontal: spacing.lg,
   },
-  reply: { gap: spacing.sm },
+  reply: { gap: 10 },
   bubble: {
     alignSelf: 'flex-end',
     maxWidth: '80%',
-    backgroundColor: colors.surfaceRaised,
-    borderRadius: radius.md,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    backgroundColor: colors.accent,
+    borderRadius: 20,
+    borderBottomRightRadius: 4,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
   },
-  from: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  chart: { gap: spacing.md },
+  from: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  chart: { gap: 10 },
   errorCard: { gap: spacing.sm, alignItems: 'flex-start' },
-  quickRow: { flexGrow: 0 },
-  quick: { gap: 8, paddingVertical: spacing.sm },
-});
+  // Chips scroll to the edge of the screen.
+  quickRow: { flexGrow: 0, marginHorizontal: -20 },
+  quick: { gap: 8, paddingHorizontal: 20, paddingVertical: spacing.sm },
+}));

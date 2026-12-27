@@ -5,26 +5,27 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  StyleSheet,
   Switch,
   View,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  Backdrop,
   Card,
   Chip,
+  IconButton,
   IconCircle,
   ProgressBar,
   SectionHeader,
   SmallButton,
+  StatusStrip,
   T,
 } from '../../components/ui';
 import { Icon } from '../../components/Icon';
+import { VMark, Wordmark } from '../../components/marks';
 import { ScoreGauge } from '../../components/visuals';
 import { ServerChart } from '../../components/ServerChart';
-import { colors, radius, spacing } from '../../theme';
+import { makeStyles, spacing, useTheme, type Colors } from '../../theme';
 import {
   today as sampleDay,
   type DayStep,
@@ -38,13 +39,13 @@ import { openValeoItem } from '../../api/valeoLinks';
 import { backfillLabel, buildTwinFromWatch } from '../../api/buildTwin';
 import { getBackfillState, onBackfillChange } from '../../api/watchSync';
 import { useAppState } from '../../state/AppState';
-import type { FocusCard, PlanStep, Status } from '../../api/valeoBusinessApi';
-
-const BACKDROPS: Record<ScoreKey, string[]> = {
-  recovery: ['#7A6A58', '#4A3C33', '#1A1513', '#050607'],
-  sleep: ['#2E3A5E', '#1C2440', '#0B0E18', '#050607'],
-  activity: ['#7A5A3A', '#4A3524', '#18110C', '#050607'],
-};
+import type {
+  FocusCard,
+  PlanStep,
+  Status,
+  Today,
+  ValeoItem,
+} from '../../api/valeoBusinessApi';
 
 const BLANK = '–';
 
@@ -54,12 +55,13 @@ const SCORES: Record<ScoreKey, { label: string }> = {
   activity: { label: 'Activity' },
 };
 
-const STATUS_COLOR: Record<Status, string> = {
-  good: colors.teal,
-  watch: colors.orange,
-  low: colors.danger,
-  none: colors.inkFaint,
-};
+const statusColor = (colors: Colors, status: Status) =>
+  ({
+    good: colors.positive,
+    watch: colors.warning,
+    low: colors.danger,
+    none: colors.inkMuted,
+  }[status]);
 
 const STATUS_TONE: Record<Status, 'orange' | 'teal' | undefined> = {
   good: 'teal',
@@ -85,7 +87,9 @@ const VALEO_LABEL: Record<string, string> = {
   full_body: 'Full body checkup',
 };
 
-function toDayStep(p: PlanStep): DayStep & { next?: boolean } {
+type Step = DayStep & { next?: boolean };
+
+function toDayStep(p: PlanStep): Step {
   return {
     id: p.id,
     time: p.time,
@@ -105,6 +109,8 @@ function toDayStep(p: PlanStep): DayStep & { next?: boolean } {
 // watch data this app uploads. Slots show a dash until data exists.
 export function TodayScreen() {
   const navigation = useNavigation();
+  const { colors, isNight } = useTheme();
+  const s = useStyles();
   const w = useWatchData();
   const t = useToday();
   const [active, setActive] = useState<ScoreKey>('recovery');
@@ -162,7 +168,29 @@ export function TodayScreen() {
   const insight = data?.insight;
   const recommend = insight?.recommend;
   const recommendItem = t.items.find(i => i.id === recommend);
-  const steps = data?.plan.length ? data.plan : null;
+  const plan = data?.plan.length ? data.plan : null;
+  const steps: Step[] = plan ? plan.map(toDayStep) : EMPTY_STEPS;
+  const openStepAt = (i: number) => {
+    if (plan) openStep(plan[i]);
+  };
+
+  const hero: HeroProps = {
+    data,
+    active,
+    onSelect: setActive,
+    dateLabel,
+    hint: statusHint(t.status, t.error),
+    onProfile: () => navigation.navigate('Main', { screen: 'Menu' }),
+    onProtocol: () => {
+      if (data?.protocol) Alert.alert(data.protocol.name, data.protocol.why);
+    },
+    onTalk: () =>
+      ask(
+        score?.value != null
+          ? `Why is my ${score.label.toLowerCase()} ${score.value} today?`
+          : `How is my ${SCORES[active].label.toLowerCase()}?`,
+      ),
+  };
 
   return (
     <View style={s.root}>
@@ -173,112 +201,18 @@ export function TodayScreen() {
           <RefreshControl
             refreshing={w.syncing}
             onRefresh={refresh}
-            tintColor={colors.teal}
-            colors={[colors.teal]}
+            tintColor={colors.icon}
+            colors={[colors.icon]}
             progressBackgroundColor={colors.surface}
           />
         }
       >
-        <View style={s.hero}>
-          <Backdrop id={`today-${active}`} stops={BACKDROPS[active]} />
-          <SafeAreaView edges={['top']}>
-            <View style={s.top}>
-              <View style={s.avatar}>
-                <T v="small"> </T>
-              </View>
-              <T v="small">{dateLabel}</T>
-              <Chip
-                label={data ? String(data.streak) : BLANK}
-                icon="flame"
-                tone="orange"
-              />
-            </View>
-
-            {data?.protocol ? (
-              <Pressable
-                onPress={() =>
-                  Alert.alert(data.protocol.name, data.protocol.why)
-                }
-                style={s.protocol}
-              >
-                <T v="small" color="rgba(255,255,255,0.8)">
-                  {data.protocol.label}
-                </T>
-                <Icon name="info" size={12} color="rgba(255,255,255,0.6)" />
-              </Pressable>
-            ) : null}
-
-            <View style={s.pills}>
-              {(Object.keys(SCORES) as ScoreKey[]).map(k => {
-                const v = data?.scores[k].value;
-                return (
-                  <Pressable
-                    key={k}
-                    onPress={() => setActive(k)}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: k === active }}
-                    style={[s.pill, k === active && s.pillOn]}
-                  >
-                    <T v="heading" style={s.pillValue}>
-                      {v != null ? String(v) : BLANK}
-                    </T>
-                    <T v="small" color={colors.inkMuted} style={s.pillLabel}>
-                      {SCORES[k].label}
-                    </T>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <View style={s.gauge}>
-              <ScoreGauge
-                value={score?.value ?? 0}
-                text={score?.value != null ? String(score.value) : BLANK}
-                label={SCORES[active].label}
-                size={210}
-              />
-              <T v="heading" style={s.headline}>
-                {score?.headline ?? BLANK}
-              </T>
-              {score && score.status !== 'none' ? (
-                <View style={s.statusRow}>
-                  <View
-                    style={[
-                      s.statusDot,
-                      { backgroundColor: STATUS_COLOR[score.status] },
-                    ]}
-                  />
-                  <T v="small" color="rgba(255,255,255,0.75)">
-                    {score.statusLabel}
-                  </T>
-                </View>
-              ) : null}
-              <T v="small" color="rgba(255,255,255,0.75)" style={s.story}>
-                {score?.story ?? statusHint(t.status, t.error)}
-              </T>
-              <Pressable
-                onPress={() =>
-                  ask(
-                    score?.value != null
-                      ? `Why is my ${score.label.toLowerCase()} ${
-                          score.value
-                        } today?`
-                      : `How is my ${SCORES[active].label.toLowerCase()}?`,
-                  )
-                }
-                style={s.talk}
-              >
-                <Icon name="wave" size={12} />
-                <T v="small">Talk it through</T>
-              </Pressable>
-            </View>
-          </SafeAreaView>
-        </View>
+        {isNight ? <NightHero {...hero} /> : <DayHero {...hero} />}
 
         <View style={s.body}>
           {t.status === 'noTwin' && (
             <Card style={s.buildCard}>
-              <T>Build your BioTwin</T>
+              <T v="strong">Build your BioTwin</T>
               <T v="small" color={colors.inkMuted}>
                 {building
                   ? backfillLabel(backfill) ?? 'Building your BioTwin…'
@@ -286,7 +220,7 @@ export function TodayScreen() {
                     'Your scores, plan and insights come from your watch. Build your twin to see them.'}
               </T>
               {building ? (
-                <ActivityIndicator color={colors.teal} />
+                <ActivityIndicator color={colors.icon} />
               ) : (
                 <SmallButton label="Build my BioTwin" onPress={buildTwin} />
               )}
@@ -295,10 +229,10 @@ export function TodayScreen() {
           <WatchSection w={w} />
           {w.connection === 'connected' && (
             <Card style={s.liveRow}>
-              <IconCircle name="heart" size={32} color={colors.orange} />
+              <IconCircle name="heart" />
               <View style={s.flex}>
-                <T>Live heart rate</T>
-                <T v="small" color={colors.inkFaint}>
+                <T v="strong">Live heart rate</T>
+                <T v="small" color={colors.inkMuted}>
                   {w.liveHeart
                     ? 'Measuring on your wrist, about every minute'
                     : 'Turn on during a workout'}
@@ -307,43 +241,34 @@ export function TodayScreen() {
               <Switch
                 value={w.liveHeart}
                 onValueChange={w.setLiveHeart}
-                trackColor={{ true: colors.teal, false: colors.border }}
+                trackColor={{ true: colors.accent, false: colors.border }}
+                thumbColor={colors.plain}
               />
             </Card>
           )}
 
           <SectionHeader title="Your day" />
-          {(steps ?? []).map((p, i, all) => (
-            <TimelineRow
-              key={p.id}
-              step={toDayStep(p)}
-              first={i === 0}
-              last={i === all.length - 1}
-              onPress={() => openStep(p)}
-            />
-          ))}
-          {!steps &&
-            EMPTY_STEPS.map((st, i) => (
+          {isNight ? (
+            steps.map((st, i) => (
               <TimelineRow
                 key={st.id}
                 step={st}
                 first={i === 0}
-                last={i === EMPTY_STEPS.length - 1}
-                onPress={() => {}}
+                last={i === steps.length - 1}
+                onPress={() => openStepAt(i)}
               />
-            ))}
+            ))
+          ) : (
+            <Checklist steps={steps} onStep={openStepAt} />
+          )}
 
           <SectionHeader title="For you" />
           <Card style={s.insight}>
             <View style={s.insightHead}>
-              <IconCircle
-                name={toIcon(insight?.icon, 'heart')}
-                size={28}
-                color={insight?.tint ?? colors.orange}
-              />
+              <IconCircle name={toIcon(insight?.icon, 'heart')} />
               <View style={s.flex}>
-                <T>{insight?.title ?? BLANK}</T>
-                <T v="small" color={colors.inkFaint}>
+                <T v="strong">{insight?.title ?? BLANK}</T>
+                <T v="small" color={colors.inkMuted}>
                   {insight?.sub ?? ' '}
                 </T>
               </View>
@@ -357,7 +282,6 @@ export function TodayScreen() {
                 labels={insight.days}
                 values={insight.values}
                 range={insight.range}
-                color={insight.tint}
               />
             ) : (
               <View style={s.chartBlank} />
@@ -366,25 +290,23 @@ export function TodayScreen() {
               {insight?.body ?? ' '}
             </T>
             <View style={s.actions}>
-              <View style={s.flex}>
-                {recommend ? (
-                  <SmallButton
-                    label={
-                      recommendItem?.cta ??
-                      VALEO_LABEL[recommend] ??
-                      'Open on Valeo'
-                    }
-                    onPress={() =>
-                      openValeoItem(recommend, 'insight', recommendItem?.url)
-                    }
-                  />
-                ) : null}
-              </View>
               <SmallButton
                 label="Ask why"
-                dark
                 onPress={() => ask(insight?.ask ?? 'What are my insights?')}
               />
+              {recommend ? (
+                <SmallButton
+                  outline
+                  label={
+                    recommendItem?.cta ??
+                    VALEO_LABEL[recommend] ??
+                    'Open on Valeo'
+                  }
+                  onPress={() =>
+                    openValeoItem(recommend, 'insight', recommendItem?.url)
+                  }
+                />
+              ) : null}
             </View>
           </Card>
 
@@ -400,41 +322,26 @@ export function TodayScreen() {
           {t.items.length ? (
             <>
               <SectionHeader title="Recommended for you" />
-              {t.items.map(item => (
-                <Card
-                  key={item.id}
-                  style={s.rec}
-                  onPress={() => openValeoItem(item.id, 'today', item.url)}
-                >
-                  <IconCircle
-                    name={toIcon(item.icon, 'flask')}
-                    size={40}
-                    color={colors.teal}
+              <View style={s.recs}>
+                {t.items.map(item => (
+                  <Recommendation
+                    key={item.id}
+                    item={item}
+                    onPress={() => openValeoItem(item.id, 'today', item.url)}
                   />
-                  <View style={s.flex}>
-                    <T v="small" color={colors.teal}>
-                      {item.kicker}
-                    </T>
-                    <T>{item.title}</T>
-                    <T v="small" color={colors.inkFaint}>
-                      {item.why ?? item.detail}
-                    </T>
-                  </View>
-                  <T v="small" color={colors.inkMuted}>
-                    {item.priceLabel}
-                  </T>
-                </Card>
-              ))}
+                ))}
+              </View>
             </>
           ) : null}
 
           {data?.simulated === false && (
-            <T v="small" color={colors.inkFaint} style={s.note}>
+            <T v="small" color={colors.inkMuted} style={s.note}>
               From your Valeo watch. Scores are a guide, not a diagnosis.
             </T>
           )}
         </View>
       </ScrollView>
+      <StatusStrip />
     </View>
   );
 }
@@ -452,12 +359,312 @@ function statusHint(status: string, error: string | null): string {
   }
 }
 
-function FocusRow({ card, onPress }: { card: FocusCard; onPress: () => void }) {
-  const color = STATUS_COLOR[card.status];
+type HeroProps = {
+  data: Today | null;
+  active: ScoreKey;
+  onSelect: (k: ScoreKey) => void;
+  dateLabel: string;
+  /** Shown instead of the story while there is no score. */
+  hint: string;
+  onProfile: () => void;
+  onProtocol: () => void;
+  onTalk: () => void;
+};
+
+const KEYS = Object.keys(SCORES) as ScoreKey[];
+const shown = (v: number | null | undefined) => (v != null ? String(v) : BLANK);
+
+function StatusLine({ data, active }: Pick<HeroProps, 'data' | 'active'>) {
+  const { colors } = useTheme();
+  const s = useStyles();
+  const score = data?.scores[active];
+  if (!score || score.status === 'none') return null;
   return (
-    <Card onPress={onPress} style={s.focus}>
+    <View style={s.statusRow}>
+      <View
+        style={[
+          s.statusDot,
+          { backgroundColor: statusColor(colors, score.status) },
+        ]}
+      />
+      <T v="small" color={colors.inkMuted}>
+        {score.statusLabel}
+      </T>
+    </View>
+  );
+}
+
+function TalkButton({ onPress }: { onPress: () => void }) {
+  const s = useStyles();
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={s.talk}>
+      <Icon name="spark" size={16} />
+      <T v="label">Talk it through</T>
+    </Pressable>
+  );
+}
+
+/** Contour Night: score tabs over one large gauge. */
+function NightHero(p: HeroProps) {
+  const { colors } = useTheme();
+  const s = useStyles();
+  const insets = useSafeAreaInsets();
+  const { data, active } = p;
+  const score = data?.scores[active];
+  return (
+    <View style={[s.hero, { paddingTop: insets.top + 8 }]}>
+      <View style={s.heroMotif} pointerEvents="none">
+        <VMark size={500} color={colors.motif} lines={12} step={0.08} />
+      </View>
+      <View style={s.top}>
+        <IconButton name="person" label="Profile" onPress={p.onProfile} />
+        <T v="label">{p.dateLabel}</T>
+        <Chip
+          label={data ? String(data.streak) : BLANK}
+          icon="flame"
+          tone="header"
+        />
+      </View>
+      {data?.protocol ? (
+        <Pressable onPress={p.onProtocol} hitSlop={8} style={s.protocol}>
+          <T v="small" color={colors.inkMuted}>
+            {data.protocol.label}
+          </T>
+          <Icon name="info" size={13} color={colors.inkMuted} />
+        </Pressable>
+      ) : null}
+      <View style={s.pills}>
+        {KEYS.map(k => (
+          <Pressable
+            key={k}
+            onPress={() => p.onSelect(k)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: k === active }}
+            style={[s.pill, k === active && s.pillOn]}
+          >
+            <T v="heading" style={s.pillValue}>
+              {shown(data?.scores[k].value)}
+            </T>
+            <T v="small" color={colors.inkMuted}>
+              {SCORES[k].label}
+            </T>
+          </Pressable>
+        ))}
+      </View>
+      <View style={s.gauge}>
+        <ScoreGauge
+          value={score?.value ?? 0}
+          text={shown(score?.value)}
+          label={SCORES[active].label}
+          size={226}
+        />
+      </View>
+      <View style={s.nightStory}>
+        <T v="title" style={s.headline}>
+          {score?.headline ?? BLANK}
+        </T>
+        <StatusLine data={data} active={active} />
+        <T color={colors.inkMuted} style={s.center}>
+          {score?.story ?? p.hint}
+        </T>
+        <TalkButton onPress={p.onTalk} />
+      </View>
+    </View>
+  );
+}
+
+/** Daybreak: a yellow header with one tile per score, then the story. */
+function DayHero(p: HeroProps) {
+  const { colors } = useTheme();
+  const s = useStyles();
+  const insets = useSafeAreaInsets();
+  const { data, active } = p;
+  const score = data?.scores[active];
+  return (
+    <>
+      <View style={[s.dayHead, { paddingTop: insets.top + 8 }]}>
+        <View style={s.dayTop}>
+          <Wordmark height={15} />
+          <View style={s.dayTopRight}>
+            <Chip
+              label={
+                data
+                  ? `${data.streak} ${data.streak === 1 ? 'day' : 'days'}`
+                  : BLANK
+              }
+              icon="flame"
+              tone="header"
+            />
+            <IconButton
+              name="person"
+              label="Profile"
+              onPress={p.onProfile}
+              solid
+            />
+          </View>
+        </View>
+        <View>
+          <Pressable
+            onPress={p.onProtocol}
+            disabled={!data?.protocol}
+            hitSlop={8}
+            style={s.dayMeta}
+          >
+            <T v="small" style={s.shrink}>
+              {data?.protocol
+                ? `${p.dateLabel} · ${data.protocol.label}`
+                : p.dateLabel}
+            </T>
+            {data?.protocol ? <Icon name="info" size={13} /> : null}
+          </Pressable>
+          <T v="title">{score?.headline ?? BLANK}</T>
+        </View>
+        <View style={s.tiles}>
+          {KEYS.map(k => {
+            const v = data?.scores[k].value;
+            const on = k === active;
+            return (
+              <Pressable
+                key={k}
+                onPress={() => p.onSelect(k)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                style={[s.tile, on && s.tileOn]}
+              >
+                <ScoreGauge
+                  value={v ?? 0}
+                  text={shown(v)}
+                  size={66}
+                  stroke={7}
+                  fontSize={19}
+                  color={on ? colors.ink : colors.motif}
+                />
+                <T v="label">{SCORES[k].label}</T>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+      <View style={s.dayStory}>
+        <StatusLine data={data} active={active} />
+        <T>{score?.story ?? p.hint}</T>
+        <TalkButton onPress={p.onTalk} />
+      </View>
+    </>
+  );
+}
+
+/** Daybreak's plan: a list to tick off. */
+function Checklist({
+  steps,
+  onStep,
+}: {
+  steps: Step[];
+  onStep: (i: number) => void;
+}) {
+  const { colors } = useTheme();
+  const s = useStyles();
+  const done = steps.filter(st => st.done).length;
+  const next = steps.find(st => st.next && st.time);
+  return (
+    <Card plain>
       <View style={s.between}>
-        <T>{card.name}</T>
+        <T v="label">{`${done} of ${steps.length} done`}</T>
+        {next ? (
+          <T v="label" color={colors.accentText}>{`Next: ${next.time}`}</T>
+        ) : null}
+      </View>
+      <View style={s.checkBar}>
+        <ProgressBar value={done / Math.max(1, steps.length)} height={8} />
+      </View>
+      {steps.map((st, i) => (
+        <Pressable
+          key={st.id}
+          onPress={() => onStep(i)}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: !!st.done }}
+          accessibilityLabel={st.title}
+          style={({ pressed }) => [
+            s.checkRow,
+            i > 0 && s.checkLine,
+            pressed && s.pressed,
+          ]}
+        >
+          <View style={[s.box, st.done && s.boxOn]}>
+            {st.done ? (
+              <Icon name="check" size={15} color={colors.plain} />
+            ) : null}
+          </View>
+          <View style={s.flex}>
+            <T v="strong">{st.title}</T>
+            {st.detail ? (
+              <T v="small" color={colors.inkMuted}>
+                {st.detail}
+              </T>
+            ) : null}
+          </View>
+          <T v="label" color={colors.inkMuted}>
+            {st.time}
+          </T>
+        </Pressable>
+      ))}
+    </Card>
+  );
+}
+
+/** A Valeo coach session or test: a row at night, a tile by day. */
+function Recommendation({
+  item,
+  onPress,
+}: {
+  item: ValeoItem;
+  onPress: () => void;
+}) {
+  const { colors, isNight } = useTheme();
+  const s = useStyles();
+  const why = item.why ?? item.detail;
+  if (!isNight) {
+    return (
+      <Card plain style={s.recTile} onPress={onPress}>
+        <IconCircle name={toIcon(item.icon, 'flask')} size={42} />
+        <T v="label" color={colors.accentText}>
+          {item.kicker}
+        </T>
+        <T v="strong">{item.title}</T>
+        <T v="small" color={colors.inkMuted}>
+          {why}
+        </T>
+        <T v="label" style={s.recPrice}>
+          {item.priceLabel}
+        </T>
+      </Card>
+    );
+  }
+  return (
+    <Card style={s.rec} onPress={onPress}>
+      <IconCircle name={toIcon(item.icon, 'flask')} size={42} />
+      <View style={s.flex}>
+        <T v="label" color={colors.accentText}>
+          {item.kicker}
+        </T>
+        <T v="strong">{item.title}</T>
+        <T v="small" color={colors.inkMuted}>
+          {[item.priceLabel, why].filter(Boolean).join(' · ')}
+        </T>
+      </View>
+      <Icon name="chevron" size={16} color={colors.inkMuted} />
+    </Card>
+  );
+}
+
+function FocusRow({ card, onPress }: { card: FocusCard; onPress: () => void }) {
+  const { colors } = useTheme();
+  const s = useStyles();
+  const color = statusColor(colors, card.status);
+  return (
+    <Card plain onPress={onPress} style={s.focus}>
+      <View style={s.between}>
+        <T v="strong">{card.name}</T>
         <Chip label={card.statusLabel} tone={STATUS_TONE[card.status]} />
       </View>
       {card.kind === 'marker' ? (
@@ -467,15 +674,15 @@ function FocusRow({ card, onPress }: { card: FocusCard; onPress: () => void }) {
             <T v="small" color={colors.inkMuted}>{` ${card.unit}`}</T>
           </T>
           <RangeBar value={card.value} range={card.range} color={color} />
-          <T v="small" color={colors.inkFaint}>
+          <T v="small" color={colors.inkMuted}>
             {`Usual ${card.rangeLabel} · ${card.sub}`}
           </T>
         </>
       ) : (
         <>
           <T v="heading">{card.value != null ? String(card.value) : BLANK}</T>
-          <ProgressBar value={(card.value ?? 0) / 100} color={card.color} />
-          <T v="small" color={colors.inkFaint}>
+          <ProgressBar value={(card.value ?? 0) / 100} color={color} />
+          <T v="small" color={colors.inkMuted}>
             {card.sub}
           </T>
         </>
@@ -494,6 +701,7 @@ function RangeBar({
   range: [number, number];
   color: string;
 }) {
+  const s = useStyles();
   const span = Math.max(1, range[1] - range[0]);
   const lo = range[0] - span;
   const pos = Math.max(0, Math.min(1, (value - lo) / (span * 3)));
@@ -513,14 +721,16 @@ function TimelineRow({
   last,
   onPress,
 }: {
-  step: DayStep & { next?: boolean };
+  step: Step;
   first: boolean;
   last: boolean;
   onPress: () => void;
 }) {
+  const { colors } = useTheme();
+  const s = useStyles();
   return (
     <View style={s.tlRow}>
-      <T v="small" color={colors.inkFaint} style={s.tlTime}>
+      <T v="small" color={colors.inkMuted} style={s.tlTime}>
         {step.time}
       </T>
       <View style={s.tlRail}>
@@ -529,198 +739,227 @@ function TimelineRow({
         />
         <View
           style={[s.tlDot, step.next && s.tlDotNext, step.done && s.tlDotDone]}
-        />
+        >
+          {step.done ? (
+            <Icon name="check" size={12} color={colors.onAccent} />
+          ) : null}
+        </View>
       </View>
-      <Card onPress={onPress} style={s.tlCard} highlighted={step.next}>
-        <IconCircle name={step.icon} size={32} color={step.tint} />
+      <Card onPress={onPress} style={s.tlCard}>
+        <Icon name={step.icon} size={20} color={colors.icon} />
         <View style={s.flex}>
-          <T>{step.title}</T>
-          <T v="small" color={colors.inkFaint}>
+          <T v="strong">{step.title}</T>
+          <T v="small" color={colors.inkMuted}>
             {step.detail}
           </T>
           {step.progress !== undefined && !step.done && (
             <View style={s.tlProgress}>
-              <ProgressBar value={step.progress} color={step.tint} />
+              <ProgressBar value={step.progress} />
             </View>
           )}
         </View>
-        {step.done ? (
-          <View style={s.doneMark}>
-            <Icon name="check" size={12} color={colors.teal} />
-          </View>
-        ) : step.loggable ? (
+        {step.loggable && !step.done ? (
           <SmallButton label="Log" onPress={onPress} />
-        ) : (
-          <Icon name="chevron" size={14} color={colors.inkFaint} />
-        )}
+        ) : null}
       </Card>
     </View>
   );
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors, radius }) => ({
   chartBlank: {
     height: 110,
     borderRadius: radius.sm,
-    backgroundColor: 'rgba(255,255,255,0.04)',
+    backgroundColor: colors.track,
+    opacity: 0.5,
   },
   root: { flex: 1, backgroundColor: colors.background },
-  scroll: { paddingBottom: 120 },
+  scroll: { paddingBottom: 130 },
   flex: { flex: 1 },
+  shrink: { flexShrink: 1 },
+  center: { textAlign: 'center' },
+  pressed: { opacity: 0.75 },
   between: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  hero: { paddingBottom: spacing.lg },
+  body: { paddingHorizontal: 20 },
+
+  // Contour Night
+  hero: { paddingHorizontal: 20 },
+  heroMotif: { position: 'absolute', left: -54, top: 70 },
   top: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.sm,
-  },
-  avatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   protocol: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    marginTop: spacing.sm,
+    marginTop: 12,
   },
-  pills: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 10,
-    marginTop: spacing.md,
-  },
+  pills: { flexDirection: 'row', gap: 10, marginTop: spacing.md },
   pill: {
-    width: 64,
-    paddingVertical: 8,
-    borderRadius: radius.sm,
+    flex: 1,
+    minHeight: 70,
+    borderRadius: 20,
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1.5,
+    borderColor: colors.border,
   },
-  pillOn: {
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    borderColor: 'rgba(255,255,255,0.4)',
+  pillOn: { borderColor: colors.accent },
+  pillValue: { fontSize: 22, lineHeight: 28 },
+  gauge: { alignItems: 'center', marginTop: spacing.lg },
+  nightStory: { alignItems: 'center', gap: 6, marginTop: -20 },
+  headline: { fontSize: 22, lineHeight: 29, textAlign: 'center' },
+
+  // Daybreak
+  dayHead: {
+    paddingHorizontal: 20,
+    paddingBottom: 20,
+    gap: spacing.md,
+    backgroundColor: colors.header,
+    borderBottomLeftRadius: 30,
+    borderBottomRightRadius: 30,
   },
-  pillValue: { lineHeight: 22 },
-  pillLabel: { fontSize: 10 },
-  gauge: {
-    alignItems: 'center',
-    marginTop: spacing.lg,
-    paddingHorizontal: spacing.lg,
-  },
-  headline: { fontSize: 22, marginTop: -6, textAlign: 'center' },
-  statusRow: {
+  dayTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginTop: 6,
+    justifyContent: 'space-between',
   },
-  statusDot: { width: 7, height: 7, borderRadius: 4 },
-  story: { textAlign: 'center', marginTop: 6 },
+  dayTopRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dayMeta: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tiles: { flexDirection: 'row', gap: 10 },
+  tile: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 12,
+    borderRadius: radius.md,
+    backgroundColor: colors.plain,
+    borderWidth: 2,
+    borderColor: colors.plain,
+  },
+  tileOn: { borderColor: colors.ink },
+  dayStory: {
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    gap: 6,
+    alignItems: 'flex-start',
+  },
+  checkBar: { marginTop: 10, marginBottom: 4 },
+  checkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 60,
+    paddingVertical: 8,
+  },
+  checkLine: { borderTopWidth: 1, borderTopColor: colors.border },
+  box: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    borderWidth: 2,
+    borderColor: colors.inkMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  boxOn: { backgroundColor: colors.ink, borderColor: colors.ink },
+
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  statusDot: { width: 8, height: 8, borderRadius: 4 },
   talk: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginTop: spacing.md,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: radius.pill,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    gap: 7,
+    minHeight: 44,
+    marginTop: 8,
+    paddingHorizontal: 16,
+    borderRadius: radius.button,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
   },
-  body: { paddingHorizontal: spacing.md },
   liveRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    marginTop: spacing.sm,
+    marginTop: 10,
   },
-  tlRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
-  tlTime: { width: 34, textAlign: 'right', marginTop: 18 },
-  tlRail: { width: 12, alignItems: 'center' },
+  tlRow: { flexDirection: 'row', alignItems: 'stretch', gap: 10 },
+  tlTime: { width: 40, alignSelf: 'center' },
+  tlRail: { width: 20, alignItems: 'center', justifyContent: 'center' },
   tlLine: {
     position: 'absolute',
     top: 0,
     bottom: 0,
-    width: 1.5,
+    width: 2,
     backgroundColor: colors.border,
   },
-  tlLineFirst: { top: 22 },
-  tlLineLast: { bottom: '70%' },
+  tlLineFirst: { top: '50%' },
+  tlLineLast: { bottom: '50%' },
   tlDot: {
-    marginTop: 20,
-    width: 9,
-    height: 9,
-    borderRadius: 5,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: colors.background,
-    borderWidth: 1.5,
-    borderColor: colors.inkMuted,
+    borderWidth: 2,
+    borderColor: colors.border,
   },
-  tlDotNext: { borderColor: colors.ink },
-  tlDotDone: { backgroundColor: colors.teal, borderColor: colors.teal },
+  tlDotNext: { borderColor: colors.accent },
+  tlDotDone: { backgroundColor: colors.accent, borderColor: colors.accent },
   tlCard: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    marginBottom: 8,
-    paddingVertical: 12,
+    marginVertical: 5,
+    paddingVertical: 13,
+    paddingHorizontal: 14,
   },
-  tlProgress: { marginTop: 6, width: '70%' },
-  doneMark: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: 'rgba(127,216,208,0.15)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  insight: { gap: spacing.md },
-  buildCard: {
-    gap: spacing.sm,
-    alignItems: 'flex-start',
-    marginTop: spacing.md,
-  },
-  insightHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  focus: { gap: 8, marginBottom: spacing.sm },
+  tlProgress: { marginTop: 8 },
+  insight: { gap: 12 },
+  buildCard: { gap: spacing.sm, alignItems: 'flex-start', marginTop: 18 },
+  insightHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  focus: { gap: 8, marginBottom: 10 },
   rangeTrack: {
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.surfaceRaised,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.track,
     justifyContent: 'center',
   },
   rangeBand: {
     position: 'absolute',
     left: '33.3%',
     width: '33.3%',
-    height: 6,
-    backgroundColor: 'rgba(127,216,208,0.35)',
+    height: 8,
+    backgroundColor: colors.positive,
+    opacity: 0.35,
   },
   rangeMark: {
     position: 'absolute',
-    width: 10,
-    height: 10,
-    marginLeft: -5,
-    borderRadius: 5,
+    width: 12,
+    height: 12,
+    marginLeft: -6,
+    borderRadius: 6,
   },
-  rec: {
+  recs: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginBottom: spacing.sm,
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 10,
   },
+  rec: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 12 },
+  recTile: { width: '48.5%', gap: 6 },
+  recPrice: { marginTop: 'auto', paddingTop: 4 },
   note: { textAlign: 'center', marginTop: spacing.md },
-});
+}));

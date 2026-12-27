@@ -1,5 +1,7 @@
 import React from 'react';
 import {
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,19 +11,22 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
-import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
-import Svg, {
-  Circle,
-  Defs,
-  LinearGradient,
-  RadialGradient,
-  Rect,
-  Stop,
-} from 'react-native-svg';
-import { colors, radius, spacing, typography } from '../theme';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+  type Edge,
+} from 'react-native-safe-area-context';
+import {
+  font,
+  makeStyles,
+  spacing,
+  useTheme,
+  type TextVariant,
+} from '../theme';
 import { Icon, type IconName } from './Icon';
+import { VMark, Wordmark } from './marks';
 
-// Shared building blocks used across every screen in the slides.
+// Shared building blocks used across every screen.
 
 export function Screen({
   children,
@@ -36,50 +41,166 @@ export function Screen({
   style?: StyleProp<ViewStyle>;
   background?: React.ReactNode;
 }) {
+  const s = useStyles();
   return (
-    <SafeAreaView style={styles.screen} edges={edges}>
+    <SafeAreaView style={s.screen} edges={edges}>
       {background}
       {scroll ? (
         <ScrollView
-          contentContainerStyle={[styles.scrollBody, style]}
+          contentContainerStyle={[s.scrollBody, style]}
           showsVerticalScrollIndicator={false}
         >
           {children}
         </ScrollView>
       ) : (
-        <View style={[styles.body, style]}>{children}</View>
+        <View style={[s.body, style]}>{children}</View>
       )}
     </SafeAreaView>
+  );
+}
+
+/**
+ * Frame for the onboarding steps: back, progress and title on top, content
+ * that scrolls when it is taller than the phone, and buttons that stay put.
+ * Contour lines behind it at night; a yellow header by day.
+ */
+export function StepScreen({
+  step,
+  label,
+  title,
+  sub,
+  onBack,
+  footer,
+  children,
+}: {
+  /** 1-4; leave out for a screen before the numbered steps. */
+  step?: number;
+  label: string;
+  title: string;
+  sub?: string;
+  onBack?: () => void;
+  footer: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  const { colors, isNight } = useTheme();
+  const s = useStyles();
+  const insets = useSafeAreaInsets();
+  const back = onBack ? <BackButton onPress={onBack} solid={!isNight} /> : null;
+  return (
+    <View style={s.screen}>
+      {isNight ? (
+        <>
+          <View style={s.stepMotif} pointerEvents="none">
+            <VMark size={330} color={colors.motif} lines={8} width={1.1} />
+          </View>
+          <View style={[s.stepHead, { paddingTop: insets.top + 12 }]}>
+            <View style={s.stepRow}>
+              {back}
+              <View style={s.segments}>
+                {[1, 2, 3, 4].map(i => (
+                  <View
+                    key={i}
+                    style={[s.segment, i <= (step ?? 0) && s.segmentOn]}
+                  />
+                ))}
+              </View>
+            </View>
+            <T v="label" color={colors.accentText}>
+              {label}
+            </T>
+          </View>
+        </>
+      ) : (
+        <View style={[s.stepHead, { paddingTop: insets.top + 12 }]}>
+          <View style={s.stepRow}>
+            {back}
+            <T v="label" style={s.stepLabel}>
+              {label}
+            </T>
+            <Wordmark height={13} />
+          </View>
+          <ProgressBar
+            value={step ? step / 4 : 0.06}
+            color={colors.ink}
+            track="#FFDF8B"
+            height={6}
+          />
+        </View>
+      )}
+      <KeyboardAvoidingView
+        style={s.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          style={s.flex}
+          contentContainerStyle={s.stepBody}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={s.stepIntro}>
+            <T v="title">{title}</T>
+            {sub ? <T color={colors.inkMuted}>{sub}</T> : null}
+          </View>
+          {children}
+        </ScrollView>
+        <View
+          style={[s.stepFooter, { paddingBottom: Math.max(insets.bottom, 12) }]}
+        >
+          {footer}
+        </View>
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+/** Keeps scrolled content from running under the clock and battery. */
+export function StatusStrip() {
+  const { colors } = useTheme();
+  const { top } = useSafeAreaInsets();
+  const s = useStyles();
+  return (
+    <View
+      pointerEvents="none"
+      style={[s.strip, { height: top, backgroundColor: colors.header }]}
+    />
   );
 }
 
 export function T({
   children,
   v = 'body',
-  color = colors.ink,
+  color,
   style,
   numberOfLines,
 }: {
   children: React.ReactNode;
-  v?: keyof typeof typography;
+  v?: TextVariant;
   color?: string;
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
 }) {
+  const { colors, typography } = useTheme();
   return (
     <Text
       numberOfLines={numberOfLines}
-      style={[typography[v], { color }, style]}
+      style={[typography[v], { color: color ?? colors.ink }, style]}
     >
       {children}
     </Text>
   );
 }
 
-export function Label({ children }: { children: React.ReactNode }) {
+export function Label({
+  children,
+  color,
+}: {
+  children: React.ReactNode;
+  color?: string;
+}) {
+  const { colors } = useTheme();
   return (
-    <T v="label" color={colors.inkMuted}>
-      {typeof children === 'string' ? children.toUpperCase() : children}
+    <T v="label" color={color ?? colors.inkMuted}>
+      {children}
     </T>
   );
 }
@@ -97,6 +218,7 @@ export function PrimaryButton({
   style?: StyleProp<ViewStyle>;
   disabled?: boolean;
 }) {
+  const s = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
@@ -104,16 +226,36 @@ export function PrimaryButton({
       onPress={onPress}
       disabled={disabled}
       style={({ pressed }) => [
-        styles.primary,
-        pressed && styles.pressed,
-        disabled && styles.primaryDisabled,
+        s.primary,
+        pressed && s.pressed,
+        disabled && s.primaryDisabled,
         style,
       ]}
     >
-      <Text style={styles.primaryText}>
+      <Text style={s.primaryText}>{hint ? `${label} · ${hint}` : label}</Text>
+    </Pressable>
+  );
+}
+
+/** A quiet text button under the main one. */
+export function TextButton({
+  label,
+  onPress,
+}: {
+  label: string;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  const s = useStyles();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [s.textButton, pressed && s.pressed]}
+    >
+      <T v="label" color={colors.inkMuted}>
         {label}
-        {hint ? <Text style={styles.primaryHint}>{`  ·  ${hint}`}</Text> : null}
-      </Text>
+      </T>
     </Pressable>
   );
 }
@@ -121,26 +263,25 @@ export function PrimaryButton({
 export function SmallButton({
   label,
   onPress,
-  dark,
+  outline,
 }: {
   label: string;
   onPress?: () => void;
-  dark?: boolean;
+  outline?: boolean;
 }) {
+  const s = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      hitSlop={8}
+      hitSlop={4}
       style={({ pressed }) => [
-        styles.small,
-        dark && styles.smallDark,
-        pressed && styles.pressed,
+        s.small,
+        outline && s.smallOutline,
+        pressed && s.pressed,
       ]}
     >
-      <Text style={[styles.smallText, dark && { color: colors.ink }]}>
-        {label}
-      </Text>
+      <Text style={[s.smallText, outline && s.smallTextOutline]}>{label}</Text>
     </Pressable>
   );
 }
@@ -150,17 +291,22 @@ export function Card({
   style,
   onPress,
   highlighted,
+  plain,
 }: {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   onPress?: () => void;
   highlighted?: boolean;
+  /** White instead of cream by day, for lists and charts. */
+  plain?: boolean;
 }) {
-  const s = [styles.card, highlighted && styles.cardOn, style];
+  const st = useStyles();
+  const s = [st.card, plain && st.cardPlain, highlighted && st.cardOn, style];
   return onPress ? (
     <Pressable
+      accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [...s, pressed && styles.pressed]}
+      style={({ pressed }) => [...s, pressed && st.pressed]}
     >
       {children}
     </Pressable>
@@ -178,230 +324,276 @@ export function Chip({
   label: string;
   icon?: IconName;
   dot?: boolean;
-  tone?: 'default' | 'orange' | 'teal';
+  /** orange and teal are the server's names for "watch this" and "good". */
+  tone?: 'default' | 'orange' | 'teal' | 'accent' | 'header';
 }) {
+  const { colors, isNight } = useTheme();
+  const s = useStyles();
   const c =
     tone === 'orange'
-      ? colors.orange
+      ? colors.warning
       : tone === 'teal'
-      ? colors.teal
-      : colors.inkMuted;
+      ? colors.positive
+      : tone === 'accent'
+      ? colors.onAccent
+      : colors.ink;
+  const bg =
+    tone === 'accent'
+      ? colors.accent
+      : tone === 'header'
+      ? colors.onHeaderPanel
+      : tone === 'default' || isNight
+      ? colors.surfaceRaised
+      : colors.track;
   return (
-    <View style={styles.chip}>
-      {dot && <View style={[styles.dot, { backgroundColor: colors.teal }]} />}
-      {icon && <Icon name={icon} size={12} color={c} />}
-      <Text
-        style={[
-          typography.small,
-          styles.chipText,
-          { color: tone === 'default' ? colors.ink : c },
-        ]}
-      >
-        {label}
-      </Text>
+    <View style={[s.chip, { backgroundColor: bg }]}>
+      {dot && <View style={[s.dot, { backgroundColor: colors.positive }]} />}
+      {icon && <Icon name={icon} size={14} color={c} />}
+      <Text style={[s.chipText, { color: c }]}>{label}</Text>
     </View>
   );
 }
 
 export function IconCircle({
   name,
-  color = colors.ink,
-  size = 36,
-  bg = colors.surfaceRaised,
+  color,
+  size = 38,
+  bg,
 }: {
   name: IconName;
   color?: string;
   size?: number;
   bg?: string;
 }) {
+  const { colors } = useTheme();
+  const s = useStyles();
   return (
     <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size / 2,
-        backgroundColor: bg,
-        ...styles.centered,
-      }}
+      style={[
+        s.centered,
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: bg ?? colors.iconBg,
+        },
+      ]}
     >
-      <Icon name={name} size={size * 0.5} color={color} />
+      <Icon name={name} size={size * 0.5} color={color ?? colors.icon} />
     </View>
   );
 }
 
-export function BackButton({ onPress }: { onPress: () => void }) {
+/** Round outlined button holding one icon. */
+export function IconButton({
+  name,
+  label,
+  onPress,
+  solid,
+}: {
+  name: IconName;
+  label: string;
+  onPress: () => void;
+  /** Filled, for use on the yellow header. */
+  solid?: boolean;
+}) {
+  const { colors } = useTheme();
+  const s = useStyles();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Back"
+      accessibilityLabel={label}
       onPress={onPress}
-      hitSlop={10}
-      style={styles.back}
+      hitSlop={6}
+      style={({ pressed }) => [
+        s.iconButton,
+        solid && s.iconButtonSolid,
+        pressed && s.pressed,
+      ]}
     >
-      <Icon name="back" size={16} color={colors.inkMuted} />
+      <Icon name={name} size={20} color={colors.ink} />
     </Pressable>
+  );
+}
+
+export function BackButton({
+  onPress,
+  solid,
+}: {
+  onPress: () => void;
+  solid?: boolean;
+}) {
+  return (
+    <IconButton name="back" label="Back" onPress={onPress} solid={solid} />
   );
 }
 
 export function ProgressBar({
   value,
-  color = colors.teal,
-  track = colors.border,
-  height = 3,
+  color,
+  track,
+  height = 6,
 }: {
   value: number;
   color?: string;
   track?: string;
   height?: number;
 }) {
+  const { colors } = useTheme();
   return (
-    <View style={{ height, borderRadius: height, backgroundColor: track }}>
+    <View
+      style={{
+        height,
+        borderRadius: height,
+        backgroundColor: track ?? colors.track,
+      }}
+    >
       <View
         style={{
           height,
           borderRadius: height,
           width: `${Math.max(0, Math.min(1, value)) * 100}%`,
-          backgroundColor: color,
+          backgroundColor: color ?? colors.accent,
         }}
       />
     </View>
   );
 }
 
-// Glowing teal orb: the Valeo "twin" mark used on Ask, onboarding and tabs.
-export function Orb({ size = 72, id = 'orb' }: { size?: number; id?: string }) {
-  return (
-    <Svg width={size} height={size}>
-      <Defs>
-        <RadialGradient id={id} cx="38%" cy="32%" r="70%">
-          <Stop offset="0" stopColor="#FFFFFF" />
-          <Stop offset="0.35" stopColor="#B9ECE6" />
-          <Stop offset="0.8" stopColor="#4FA7A2" />
-          <Stop offset="1" stopColor="#24524F" />
-        </RadialGradient>
-      </Defs>
-      <Circle cx={size / 2} cy={size / 2} r={size / 2} fill={`url(#${id})`} />
-    </Svg>
-  );
-}
-
-// Full-bleed vertical gradient used where the slides show photography.
-// Replace with real imagery once assets are supplied.
-export function Backdrop({
-  stops,
-  id,
-  height,
-}: {
-  stops: string[];
-  id: string;
-  height?: number | `${number}%`;
-}) {
-  return (
-    <View
-      style={[StyleSheet.absoluteFill, height ? { height } : null]}
-      pointerEvents="none"
-    >
-      <Svg width="100%" height="100%">
-        <Defs>
-          <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-            {stops.map((c, i) => (
-              <Stop key={c + i} offset={i / (stops.length - 1)} stopColor={c} />
-            ))}
-          </LinearGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill={`url(#${id})`} />
-      </Svg>
-    </View>
-  );
-}
-
 export function SectionHeader({
   title,
-  action,
-  onAction,
+  note,
 }: {
   title: string;
-  action?: string;
-  onAction?: () => void;
+  note?: string;
 }) {
+  const { colors } = useTheme();
+  const s = useStyles();
   return (
-    <View style={styles.section}>
+    <View style={s.section}>
       <T v="heading">{title}</T>
-      {action ? (
-        <Pressable onPress={onAction} hitSlop={8} style={styles.row}>
-          <T v="small" color={colors.inkMuted}>
-            {action}
-          </T>
-          <Icon name="chevron" size={12} color={colors.inkMuted} />
-        </Pressable>
+      {note ? (
+        <T v="small" color={colors.inkMuted}>
+          {note}
+        </T>
       ) : null}
     </View>
   );
 }
 
-export const styles = StyleSheet.create({
+const useStyles = makeStyles(({ colors, radius, isNight }) => ({
+  flex: { flex: 1 },
+  strip: { position: 'absolute', top: 0, left: 0, right: 0 },
   screen: { flex: 1, backgroundColor: colors.background },
-  body: { flex: 1, paddingHorizontal: spacing.lg },
-  scrollBody: { paddingHorizontal: spacing.md, paddingBottom: 120 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  body: { flex: 1, paddingHorizontal: 20 },
+  scrollBody: { paddingHorizontal: 20, paddingBottom: 130 },
   centered: { alignItems: 'center', justifyContent: 'center' },
-  pressed: { opacity: 0.8 },
+  pressed: { opacity: 0.75 },
+
+  stepMotif: { position: 'absolute', right: -120, top: -110 },
+  stepHead: isNight
+    ? { paddingHorizontal: 20, gap: 14 }
+    : {
+        paddingHorizontal: 20,
+        paddingBottom: 20,
+        gap: 16,
+        backgroundColor: colors.header,
+        borderBottomLeftRadius: 26,
+        borderBottomRightRadius: 26,
+      },
+  stepRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+    minHeight: 44,
+  },
+  stepLabel: { flex: 1, textAlign: 'center' },
+  segments: { flex: 1, flexDirection: 'row', gap: 6 },
+  segment: {
+    flex: 1,
+    height: 3,
+    borderRadius: 3,
+    backgroundColor: colors.border,
+  },
+  segmentOn: { backgroundColor: colors.accent },
+  stepBody: {
+    flexGrow: 1,
+    paddingHorizontal: 20,
+    paddingTop: isNight ? 14 : 20,
+    paddingBottom: spacing.md,
+    gap: spacing.md,
+  },
+  stepIntro: { gap: 6 },
+  stepFooter: { paddingHorizontal: 20, paddingTop: 8, gap: 4 },
+
   primary: {
-    backgroundColor: colors.buttonBg,
-    borderRadius: radius.pill,
-    minHeight: 52,
+    backgroundColor: colors.accent,
+    borderRadius: radius.button,
+    minHeight: 54,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: spacing.lg,
   },
-  primaryDisabled: { opacity: 0.35 },
-  primaryText: { color: colors.buttonInk, fontSize: 16, fontWeight: '600' },
-  primaryHint: { color: '#6B7176', fontWeight: '400' },
-  small: {
-    backgroundColor: colors.buttonBg,
-    borderRadius: radius.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
+  primaryDisabled: { opacity: 0.4 },
+  primaryText: { ...font('semibold'), color: colors.onAccent, fontSize: 16 },
+  textButton: {
+    minHeight: 44,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  smallDark: { backgroundColor: colors.surfaceRaised },
-  smallText: { color: colors.buttonInk, fontSize: 13, fontWeight: '600' },
+  small: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+    borderWidth: 1,
+    borderRadius: radius.button,
+    minHeight: 40,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  smallOutline: {
+    backgroundColor: 'transparent',
+    borderColor: colors.border,
+  },
+  smallText: { ...font('semibold'), color: colors.onAccent, fontSize: 13 },
+  smallTextOutline: { color: colors.ink },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.md,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: 'transparent',
+    borderColor: colors.border,
   },
-  cardOn: {
-    borderColor: colors.inkMuted,
-    backgroundColor: colors.surfaceRaised,
-  },
+  cardPlain: { backgroundColor: colors.plain },
+  cardOn: { borderColor: colors.accent, backgroundColor: colors.selected },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255,255,255,0.08)',
     borderRadius: radius.pill,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 5,
-    alignSelf: 'flex-start',
   },
-  chipText: { fontSize: 12 },
-  dot: { width: 6, height: 6, borderRadius: 3 },
-  back: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.surface,
+  chipText: { ...font('semibold'), fontSize: 12, lineHeight: 17 },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  iconButtonSolid: { backgroundColor: colors.plain, borderColor: colors.plain },
   section: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: spacing.lg,
-    marginBottom: spacing.sm + 2,
+    marginBottom: 10,
   },
-});
+}));
+
+export const layout = StyleSheet.create({ flex: { flex: 1 } });

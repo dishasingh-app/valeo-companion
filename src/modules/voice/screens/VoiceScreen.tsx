@@ -1,9 +1,16 @@
 import React, { useCallback } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Backdrop, Chip, Screen, SmallButton, T } from '../../../components/ui';
+import {
+  Chip,
+  IconButton,
+  Screen,
+  SmallButton,
+  T,
+} from '../../../components/ui';
+import { VMark, Wordmark } from '../../../components/marks';
 import { Icon } from '../../../components/Icon';
-import { colors, spacing } from '../../../theme';
+import { makeStyles, spacing, useTheme } from '../../../theme';
 import type { RootStackParamList } from '../../../navigation/types';
 import { useAppState } from '../../../state/AppState';
 import { useStarters } from '../../../api/useStarters';
@@ -45,6 +52,8 @@ function statusLine(
 export function VoiceScreen({ navigation }: Props) {
   const v = useVoiceSession();
   const { manager } = v;
+  const { colors, isNight } = useTheme();
+  const s = useStyles();
   const { member } = useAppState();
   const hi = member?.firstName ? `Hi ${member.firstName}` : 'Hi';
   const starters = useStarters();
@@ -67,69 +76,84 @@ export function VoiceScreen({ navigation }: Props) {
     [manager],
   );
 
+  const fresh = v.transcript.length === 0;
+  const status = (
+    <T
+      v={isNight ? 'label' : 'body'}
+      color={
+        v.state === 'error'
+          ? colors.warning
+          : isNight
+          ? colors.accentText
+          : colors.inkMuted
+      }
+      style={isNight ? s.center : null}
+    >
+      {statusLine(v.state, v.muted, v.reconnectAttempt)}
+    </T>
+  );
+  const orb = (
+    <VoiceOrb
+      state={v.state}
+      size={isNight ? 176 : 112}
+      spread={isNight ? 1.4 : 1.3}
+      subscribeLevel={subscribeLevel}
+      onPress={
+        v.state === 'speaking'
+          ? v.interrupt
+          : v.state === 'idle'
+          ? v.start
+          : undefined
+      }
+      accessibilityLabel={
+        v.state === 'speaking' ? 'Interrupt BioTwin' : 'BioTwin'
+      }
+    />
+  );
+
   return (
     <Screen
       edges={['top', 'bottom']}
-      style={s.body}
       background={
-        <Backdrop
-          id="voice-bg"
-          stops={['#04070B', '#050B14', '#0A1F33', '#0F3A4E']}
-        />
+        isNight ? (
+          <View style={s.motif} pointerEvents="none">
+            <VMark size={560} color={colors.motif} lines={10} step={0.09} />
+          </View>
+        ) : null
       }
     >
       <View style={s.head}>
-        <Pressable
-          onPress={close}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-        >
-          <Icon name="close" size={20} color={colors.inkMuted} />
-        </Pressable>
-        <T v="heading" style={s.title}>
-          BioTwin
-        </T>
+        <IconButton name="close" label="Close" onPress={close} />
+        {isNight ? <T v="heading">BioTwin</T> : <Wordmark height={14} />}
         <View style={s.headRight}>
-          {live ? <Chip label="Live" tone="teal" dot /> : null}
+          {live ? (
+            <Chip label="Live" tone={isNight ? 'accent' : 'default'} />
+          ) : null}
         </View>
       </View>
 
-      <View style={s.greeting}>
-        <T v="title" style={s.center}>
-          {v.transcript.length ? hi : `${hi}, how are you feeling?`}
-        </T>
-        <T
-          v="small"
-          color={v.state === 'error' ? colors.orange : colors.inkMuted}
-          style={[s.center, s.status]}
-        >
-          {statusLine(v.state, v.muted, v.reconnectAttempt)}
-        </T>
-      </View>
-
-      <View style={s.orb}>
-        <VoiceOrb
-          state={v.state}
-          size={168}
-          subscribeLevel={subscribeLevel}
-          onPress={
-            v.state === 'speaking'
-              ? v.interrupt
-              : v.state === 'idle'
-              ? v.start
-              : undefined
-          }
-          accessibilityLabel={
-            v.state === 'speaking' ? 'Interrupt BioTwin' : 'BioTwin'
-          }
-        />
-      </View>
+      {isNight ? (
+        <View style={s.nightOrb}>
+          {fresh ? (
+            <T v="title" style={s.center}>{`${hi}, how are you feeling?`}</T>
+          ) : null}
+          <View style={s.orb}>{orb}</View>
+          {status}
+        </View>
+      ) : (
+        <View style={s.dayOrb}>
+          {orb}
+          <View style={s.flex}>
+            <T v="title">{fresh ? `${hi}, how are you feeling?` : hi}</T>
+            {status}
+          </View>
+        </View>
+      )}
 
       <View style={s.transcript}>
         {v.state === 'error' && v.error ? (
           <View style={s.errorBox}>
-            <Icon name="info" size={18} color={colors.orange} />
+            <Icon name="info" size={18} color={colors.warning} />
             <T v="body" style={s.errorText}>
               {v.error.message}
             </T>
@@ -146,17 +170,41 @@ export function VoiceScreen({ navigation }: Props) {
         />
       </View>
 
-      <View style={s.suggestions}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={s.suggestionRow}
-        >
-          {suggestions.map(q => (
-            <SmallButton key={q} label={q} dark onPress={() => v.sendText(q)} />
+      {!isNight && fresh && suggestions.length ? (
+        <View style={s.asks}>
+          <T v="label" color={colors.inkMuted}>
+            Try asking
+          </T>
+          {suggestions.slice(0, 3).map(q => (
+            <Pressable
+              key={q}
+              accessibilityRole="button"
+              onPress={() => v.sendText(q)}
+              style={({ pressed }) => [s.askRow, pressed && s.pressed]}
+            >
+              <T style={s.flex}>{q}</T>
+              <Icon name="chevron" size={14} color={colors.inkMuted} />
+            </Pressable>
           ))}
-        </ScrollView>
-      </View>
+        </View>
+      ) : (
+        <View style={s.suggestions}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={s.suggestionRow}
+          >
+            {suggestions.map(q => (
+              <SmallButton
+                key={q}
+                label={q}
+                outline
+                onPress={() => v.sendText(q)}
+              />
+            ))}
+          </ScrollView>
+        </View>
+      )}
 
       <View style={s.controls}>
         <VoiceControls
@@ -172,37 +220,54 @@ export function VoiceScreen({ navigation }: Props) {
   );
 }
 
-const s = StyleSheet.create({
-  body: { paddingHorizontal: spacing.lg },
+const useStyles = makeStyles(({ colors, radius }) => ({
+  flex: { flex: 1 },
   center: { textAlign: 'center' },
+  pressed: { opacity: 0.75 },
+  motif: { position: 'absolute', left: -84, top: -40 },
   head: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: spacing.sm,
   },
-  title: { letterSpacing: 0.3 },
-  headRight: { minWidth: 20, alignItems: 'flex-end' },
-  greeting: { marginTop: spacing.lg, gap: 6 },
-  status: { minHeight: 18 },
-  orb: { alignItems: 'center', marginVertical: -spacing.md },
-  transcript: { flex: 1, minHeight: 120 },
-  // Fixed height, so the screen doesn't jump when suggestions come and go.
-  suggestions: { height: 52, marginHorizontal: -spacing.lg },
-  suggestionRow: {
-    gap: 8,
+  headRight: { minWidth: 44, alignItems: 'flex-end' },
+  nightOrb: { marginTop: 12, gap: 4 },
+  orb: { alignItems: 'center' },
+  dayOrb: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: spacing.lg,
+    gap: 10,
+    marginTop: 10,
+    marginLeft: -12,
+  },
+  transcript: { flex: 1, minHeight: 120, marginTop: 12 },
+  // Fixed height, so the screen doesn't jump when suggestions come and go.
+  suggestions: { height: 52, marginHorizontal: -20 },
+  suggestionRow: { gap: 8, alignItems: 'center', paddingHorizontal: 20 },
+  asks: { gap: 8 },
+  askRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 46,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.plain,
   },
   errorBox: {
     flexDirection: 'row',
     gap: 10,
     alignItems: 'flex-start',
     padding: 14,
-    borderRadius: 14,
-    backgroundColor: 'rgba(227,139,79,0.12)',
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.warning,
+    backgroundColor: colors.surface,
     marginBottom: spacing.sm,
   },
   errorText: { flex: 1 },
-  controls: { paddingTop: spacing.md, paddingBottom: spacing.md },
-});
+  controls: { paddingTop: 12, paddingBottom: spacing.md },
+}));

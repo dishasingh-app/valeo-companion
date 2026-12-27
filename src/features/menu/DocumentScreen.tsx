@@ -1,14 +1,13 @@
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import {
   useNavigation,
   useRoute,
   type RouteProp,
 } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { T } from '../../components/ui';
-import { Icon } from '../../components/Icon';
-import { colors, spacing } from '../../theme';
+import { BackButton, T } from '../../components/ui';
+import { makeStyles, spacing, useTheme } from '../../theme';
 import type { RootStackParamList } from '../../navigation/types';
 
 // Placeholder page for menu items (privacy policy, terms, profile...).
@@ -16,18 +15,13 @@ import type { RootStackParamList } from '../../navigation/types';
 export function DocumentScreen() {
   const navigation = useNavigation();
   const { params } = useRoute<RouteProp<RootStackParamList, 'Document'>>();
+  const { colors } = useTheme();
+  const s = useStyles();
   return (
     <View style={s.root}>
       <SafeAreaView edges={['top']} style={s.flex}>
         <View style={s.header}>
-          <Pressable
-            onPress={() => navigation.goBack()}
-            hitSlop={12}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-          >
-            <Icon name="back" size={20} />
-          </Pressable>
+          <BackButton onPress={() => navigation.goBack()} />
         </View>
         <ScrollView contentContainerStyle={s.scroll}>
           <T v="title">{params.title}</T>
@@ -40,10 +34,10 @@ export function DocumentScreen() {
   );
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors }) => ({
   root: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
-  header: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  scroll: { paddingHorizontal: spacing.md, paddingBottom: 60 },
+  header: { paddingHorizontal: 20, paddingVertical: spacing.sm },
+  scroll: { paddingHorizontal: 20, paddingBottom: 60 },
   body: { marginTop: spacing.md },
-});
+}));

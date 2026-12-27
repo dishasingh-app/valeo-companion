@@ -1,27 +1,39 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, type IconName } from '../components/Icon';
-import { Orb } from '../components/ui';
-import { colors, radius } from '../theme';
+import { font, makeStyles, useTheme } from '../theme';
 
-const META: Record<string, { label: string; icon?: IconName }> = {
+const META: Record<string, { label: string; icon: IconName }> = {
   Today: { label: 'Today', icon: 'home' },
-  BioTwin: { label: 'BioTwin' },
+  BioTwin: { label: 'BioTwin', icon: 'spark' },
   Menu: { label: 'Menu', icon: 'menu' },
 };
 
-// Floating pill tab bar from the slides; BioTwin uses the twin orb.
+// A floating pill at night; a full-width bar with a yellow marker by day.
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const { colors, isNight } = useTheme();
+  const s = useStyles();
   return (
-    <View style={[s.wrap, { bottom: Math.max(insets.bottom, 12) }]}>
+    <View
+      style={[
+        s.wrap,
+        isNight
+          ? { bottom: Math.max(insets.bottom, 12) }
+          : { paddingBottom: insets.bottom },
+      ]}
+    >
       <View style={s.bar}>
         {state.routes.map((route, i) => {
           const focused = state.index === i;
           const m = META[route.name];
-          const color = focused ? colors.ink : colors.inkFaint;
+          const color = !focused
+            ? colors.inkMuted
+            : isNight
+            ? colors.accent
+            : colors.ink;
           return (
             <Pressable
               key={route.key}
@@ -40,11 +52,8 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
               }}
               style={[s.item, focused && s.itemOn]}
             >
-              {m.icon ? (
-                <Icon name={m.icon} size={18} color={color} />
-              ) : (
-                <Orb size={20} id="tab-orb" />
-              )}
+              {focused && !isNight ? <View style={s.marker} /> : null}
+              <Icon name={m.icon} size={20} color={color} />
               <Text style={[s.label, { color }]}>{m.label}</Text>
             </Pressable>
           );
@@ -54,24 +63,45 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
   );
 }
 
-const s = StyleSheet.create({
-  wrap: { position: 'absolute', left: 16, right: 16 },
-  bar: {
-    flexDirection: 'row',
-    backgroundColor: 'rgba(24,27,30,0.96)',
-    borderRadius: radius.pill,
-    padding: 5,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
+const useStyles = makeStyles(({ colors, isNight }) => ({
+  wrap: isNight
+    ? { position: 'absolute', left: 16, right: 16 }
+    : {
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backgroundColor: colors.plain,
+        borderTopWidth: 1,
+        borderTopColor: colors.border,
+      },
+  bar: isNight
+    ? {
+        flexDirection: 'row',
+        gap: 4,
+        padding: 6,
+        borderRadius: 32,
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.border,
+      }
+    : { flexDirection: 'row', paddingHorizontal: 12 },
   item: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
-    height: 54,
-    borderRadius: radius.pill,
+    height: isNight ? 52 : 60,
+    borderRadius: isNight ? 26 : 0,
   },
-  itemOn: { backgroundColor: 'rgba(255,255,255,0.08)' },
-  label: { fontSize: 10, fontWeight: '500' },
-});
+  itemOn: isNight ? { backgroundColor: colors.surfaceRaised } : {},
+  marker: {
+    position: 'absolute',
+    top: -1,
+    left: 0,
+    right: 0,
+    height: 3,
+    backgroundColor: colors.accent,
+  },
+  label: { ...font('semibold'), fontSize: 12, lineHeight: 16 },
+}));

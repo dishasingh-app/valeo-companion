@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Animated, Easing, Pressable, StyleSheet } from 'react-native';
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
+import { Rings } from '../../../components/marks';
+import { useTheme } from '../../../theme';
 import type { VoiceState } from '../types/voice.types';
 import type { LevelSource } from '../services/VoiceSessionManager';
 
 type Props = {
   state: VoiceState;
   size?: number;
+  /** Space around the orb for its glow, as a multiple of size. */
+  spread?: number;
   /** Subscribe to live audio levels (mic while listening, voice while speaking). */
   subscribeLevel?: (
     fn: (level: number, source: LevelSource) => void,
@@ -28,17 +32,20 @@ const BREATHE_MS: Record<VoiceState, number> = {
 };
 
 /**
- * Glowing cyan/blue BioTwin orb. Everything animates on the native driver:
+ * The BioTwin orb: contour rings over a soft yellow glow. Everything animates
+ * on the native driver:
  * a breathing loop, a level-driven swell (mic or assistant voice), a spinning
  * arc while connecting/thinking, and a warm tint on error.
  */
 export function VoiceOrb({
   state,
   size = 220,
+  spread = 1.5,
   subscribeLevel,
   onPress,
   accessibilityLabel,
 }: Props) {
+  const { colors, isNight } = useTheme();
   const breathe = useRef(new Animated.Value(0)).current;
   const level = useRef(new Animated.Value(0)).current;
   const spin = useRef(new Animated.Value(0)).current;
@@ -151,10 +158,10 @@ export function VoiceOrb({
     outputRange: ['0deg', '360deg'],
   });
 
-  const box = size * 1.7;
+  const box = size * spread;
   const core = size;
   const r = core / 2;
-  const arcR = r + 14;
+  const arcR = r + Math.min(12, (box - core) / 4);
   const arcLen = 2 * Math.PI * arcR;
 
   return (
@@ -176,9 +183,12 @@ export function VoiceOrb({
         <Svg width={box} height={box}>
           <Defs>
             <RadialGradient id="vo-glow" cx="50%" cy="50%" r="50%">
-              <Stop offset="0.35" stopColor="#3FD4F0" stopOpacity={0.55} />
-              <Stop offset="0.6" stopColor="#2A7FE0" stopOpacity={0.22} />
-              <Stop offset="1" stopColor="#0A1C3A" stopOpacity={0} />
+              <Stop
+                offset="0.35"
+                stopColor={colors.accent}
+                stopOpacity={isNight ? 0.4 : 0.55}
+              />
+              <Stop offset="1" stopColor={colors.accent} stopOpacity={0} />
             </RadialGradient>
           </Defs>
           <Circle cx={box / 2} cy={box / 2} r={box / 2} fill="url(#vo-glow)" />
@@ -198,8 +208,7 @@ export function VoiceOrb({
             cx={box / 2}
             cy={box / 2}
             r={arcR}
-            stroke="#9BEFFF"
-            strokeOpacity={0.85}
+            stroke={colors.icon}
             strokeWidth={2.5}
             strokeLinecap="round"
             fill="none"
@@ -215,32 +224,21 @@ export function VoiceOrb({
           { width: core, height: core, transform: [{ scale: coreScale }] },
         ]}
       >
-        <Svg width={core} height={core}>
-          <Defs>
-            <RadialGradient id="vo-core" cx="38%" cy="32%" r="72%">
-              <Stop offset="0" stopColor="#FFFFFF" />
-              <Stop offset="0.22" stopColor="#C9F6FF" />
-              <Stop offset="0.55" stopColor="#3CC8EC" />
-              <Stop offset="0.85" stopColor="#1F6FD1" />
-              <Stop offset="1" stopColor="#0E2F66" />
-            </RadialGradient>
-          </Defs>
-          <Circle cx={r} cy={r} r={r} fill="url(#vo-core)" />
-        </Svg>
+        <Rings
+          size={core}
+          color={colors.rings}
+          fill={colors.orbFill}
+          lines={14}
+        />
         <Animated.View
           style={[StyleSheet.absoluteFill, { opacity: errorTint }]}
         >
-          {/* Gradients are scoped per <Svg> root on Android: define it here. */}
-          <Svg width={core} height={core}>
-            <Defs>
-              <RadialGradient id="vo-err" cx="38%" cy="32%" r="72%">
-                <Stop offset="0" stopColor="#FFF4EC" />
-                <Stop offset="0.5" stopColor="#E38B4F" />
-                <Stop offset="1" stopColor="#5A2414" />
-              </RadialGradient>
-            </Defs>
-            <Circle cx={r} cy={r} r={r} fill="url(#vo-err)" />
-          </Svg>
+          <Rings
+            size={core}
+            color={colors.danger}
+            fill={colors.orbFill}
+            lines={14}
+          />
         </Animated.View>
       </Animated.View>
     </Pressable>

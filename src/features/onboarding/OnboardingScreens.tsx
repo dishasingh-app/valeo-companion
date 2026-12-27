@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Pressable,
+  ScrollView,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -11,25 +11,26 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import {
-  BackButton,
   Card,
   Chip,
   IconCircle,
   Label,
   PrimaryButton,
   ProgressBar,
-  Screen,
   SmallButton,
+  StepScreen,
   T,
+  TextButton,
 } from '../../components/ui';
 import { Icon } from '../../components/Icon';
+import { Rings, VMark, Wordmark } from '../../components/marks';
 import { PaceBar, TwinFigure } from '../../components/visuals';
 import type { OnboardingStackParamList } from '../../navigation/types';
 import { useAppState } from '../../state/AppState';
 import { getProvider, QC_PROVIDER_ID } from '../../devices';
 import type { QcWirelessProvider } from '../../devices/providers/QcWirelessProvider';
 import { useWatchStatus } from '../watch/useWatchData';
-import { colors, radius, spacing } from '../../theme';
+import { makeStyles, overPhoto, spacing, useTheme } from '../../theme';
 import { twin as sampleTwin, user, wearables } from '../../data/sample';
 import {
   NONE_OF_THESE,
@@ -56,8 +57,8 @@ import {
   type ScanResult,
 } from '@valeo/face-scan';
 
-// Photos cropped from the slide 2 mockups.
-const PORTRAIT = require('../../assets/onboarding/welcome-portrait.jpg');
+// Photos cropped from the slide 2 mockups; the portrait fades to navy.
+const PORTRAIT = require('../../assets/onboarding/welcome-portrait-night.jpg');
 const PORTRAIT_RATIO = 534 / 515; // width / height
 const PORTRAIT_WALL = '#61695C'; // wall colour at the photo's top edge
 const WEARABLES = require('../../assets/onboarding/wearables.jpg');
@@ -68,105 +69,97 @@ type P<K extends keyof OnboardingStackParamList> = NativeStackScreenProps<
   K
 >;
 
-// Back button, 4-segment progress and step label shared by steps 1–4.
-function StepHeader({
-  step,
-  extra,
-  onBack,
-}: {
-  step: number;
-  extra?: string;
-  onBack?: () => void;
-}) {
-  return (
-    <View style={s.header}>
-      <View style={s.headerRow}>
-        {onBack ? (
-          <BackButton onPress={onBack} />
-        ) : (
-          <View style={s.backSpacer} />
-        )}
-        <View style={s.segments}>
-          {[1, 2, 3, 4].map(i => (
-            <View
-              key={i}
-              style={[s.segment, i <= step && { backgroundColor: colors.ink }]}
-            />
-          ))}
-        </View>
-      </View>
-      <Label>{`Step ${step} of 4${extra ? ` · ${extra}` : ''}`}</Label>
-    </View>
-  );
-}
-
-function Footer({ children }: { children: React.ReactNode }) {
-  return <View style={s.footer}>{children}</View>;
-}
-
-/**
- * Slide 2's portrait behind the welcome copy: plain wall above it, then the
- * photo under the header. The fade into the wall and into black is baked
- * into the image (SVG gradients with opacity draw unreliably on Android).
- */
-function WelcomeBackground() {
-  const { width } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const top = insets.top + 52;
-  const height = width / PORTRAIT_RATIO;
-  return (
-    <View style={[StyleSheet.absoluteFill, s.welcomeBg]} pointerEvents="none">
-      <View style={[s.wall, { height: top + 1 }]} />
-      <Image
-        source={PORTRAIT}
-        style={[s.portrait, { top, width, height }]}
-        resizeMode="cover"
-        accessibilityIgnoresInvertColors
-      />
-    </View>
-  );
-}
-
-// 1 · Welcome
+// 1 · Welcome. The portrait under contour lines at night; the V mark by day.
 export function WelcomeScreen({ navigation }: P<'Welcome'>) {
-  return (
-    <Screen edges={['top', 'bottom']} background={<WelcomeBackground />}>
-      <View style={s.welcomeTop}>
-        <View style={s.brand}>
-          <View style={s.brandDot} />
-          <T v="heading">Valeo</T>
+  const { colors, isNight } = useTheme();
+  const s = useStyles();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const photoTop = insets.top + 52;
+
+  const brand = (
+    <View style={[s.welcomeTop, { paddingTop: insets.top + 12 }]}>
+      <Wordmark height={17} />
+      <Chip label={`Sponsored by ${user.employer}`} tone="header" />
+    </View>
+  );
+  const title = (
+    <T v="title" style={s.welcomeTitle}>
+      Meet the living model of you.
+    </T>
+  );
+  const about = (
+    <T color={colors.inkMuted}>
+      Your BioTwin learns from your wearables, a face scan and a few questions,
+      then tells you what to do next. Every day.
+    </T>
+  );
+  const go = (
+    <View style={s.welcomeGo}>
+      <PrimaryButton
+        label="Build my BioTwin"
+        hint="4 min"
+        onPress={() => navigation.navigate('AboutYou')}
+      />
+      <T v="small" color={colors.inkMuted} style={s.center}>
+        Your employer only sees anonymised group data.
+      </T>
+    </View>
+  );
+  const bottom = { paddingBottom: Math.max(insets.bottom, 12) + 8 };
+
+  if (!isNight) {
+    return (
+      <View style={s.root}>
+        <View style={s.welcomeBlock}>
+          {brand}
+          <View style={s.welcomeMark}>
+            <VMark
+              size={Math.min(width * 0.8, 320)}
+              color={colors.motif}
+              fill="#FFC933"
+              lines={10}
+            />
+          </View>
         </View>
-        <Chip label={`Sponsored by ${user.employer}`} />
+        <View style={[s.welcomeCopy, bottom]}>
+          {title}
+          {about}
+          {go}
+        </View>
       </View>
-
-      {/* The photo carries the HRV and resting HR tags from the slide. */}
-      <View style={s.welcomeHero} />
-
-      <Label>AI BioTwin · Doctor-guided</Label>
-      <T v="title" style={s.welcomeTitle}>
-        Meet the living model of you.
-      </T>
-      <T color={colors.inkMuted}>
-        Your BioTwin learns from your wearables, a face scan and a few
-        questions, then tells you what to do next. Every day.
-      </T>
-
-      <Footer>
-        <PrimaryButton
-          label="Build my BioTwin"
-          hint="4 min"
-          onPress={() => navigation.navigate('AboutYou')}
+    );
+  }
+  return (
+    <View style={s.root}>
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <View style={[s.wall, { height: photoTop + 1 }]} />
+        <Image
+          source={PORTRAIT}
+          style={{ width, height: width / PORTRAIT_RATIO }}
+          resizeMode="cover"
+          accessibilityIgnoresInvertColors
         />
-        <T v="small" color={colors.inkFaint} style={s.center}>
-          Your employer only sees anonymised group data.
-        </T>
-      </Footer>
-    </Screen>
+        <View style={s.welcomeLines}>
+          <VMark size={420} color={colors.accent} />
+        </View>
+      </View>
+      {brand}
+      <View style={s.flex} />
+      <View style={[s.welcomeNightCopy, bottom]}>
+        <Label color={colors.accentText}>AI BioTwin · Doctor-guided</Label>
+        {title}
+        {about}
+        {go}
+      </View>
+    </View>
   );
 }
 
 // 2 · Connect wearables (uses the device layer)
 export function ConnectDeviceScreen({ navigation }: P<'ConnectDevice'>) {
+  const { colors } = useTheme();
+  const s = useStyles();
   const { device } = useAppState();
   const watch = useWatchStatus();
   const watchOn = watch.connection === 'connected';
@@ -209,14 +202,19 @@ export function ConnectDeviceScreen({ navigation }: P<'ConnectDevice'>) {
   };
 
   return (
-    <Screen edges={['top', 'bottom']}>
-      <StepHeader step={1} onBack={navigation.goBack} />
-      <T v="title">Connect your wearables</T>
-      <T color={colors.inkMuted} style={s.sub}>
-        Your twin learns from every night of sleep and every heartbeat, with up
-        to 90 days of history.
-      </T>
-
+    <StepScreen
+      step={1}
+      label="Step 1 of 4"
+      title="Connect your wearables"
+      sub="Your twin learns from every night of sleep and every heartbeat, with up to 90 days of history."
+      onBack={navigation.goBack}
+      footer={
+        <PrimaryButton
+          label="Continue"
+          onPress={() => navigation.navigate('FaceScan')}
+        />
+      }
+    >
       <Image
         source={WEARABLES}
         style={s.devicePhoto}
@@ -227,17 +225,17 @@ export function ConnectDeviceScreen({ navigation }: P<'ConnectDevice'>) {
       <Card style={s.list}>
         {wearables.map((w, i) => (
           <View key={w.id} style={[s.listRow, i > 0 && s.divider]}>
-            <IconCircle name={w.icon} size={32} />
+            <IconCircle name={w.icon} />
             <View style={s.flex}>
-              <T>{w.name}</T>
-              <T v="small" color={colors.inkFaint}>
+              <T v="strong">{w.name}</T>
+              <T v="small" color={colors.inkMuted}>
                 {w.detail}
               </T>
             </View>
             {rowState(w.id) === 'on' ? (
               <View style={s.connected}>
-                <Icon name="check" size={13} color={colors.teal} />
-                <T v="small" color={colors.teal}>
+                <Icon name="check" size={16} color={colors.positive} />
+                <T v="label" color={colors.positive}>
                   Connected
                 </T>
               </View>
@@ -246,6 +244,7 @@ export function ConnectDeviceScreen({ navigation }: P<'ConnectDevice'>) {
             ) : (
               <SmallButton
                 label="Connect"
+                outline={!('pair' in w && w.pair)}
                 onPress={() => connect(w.id, 'pair' in w && w.pair)}
               />
             )}
@@ -255,24 +254,17 @@ export function ConnectDeviceScreen({ navigation }: P<'ConnectDevice'>) {
 
       {backfillLabel(backfill) ? (
         <View style={s.backfillRow}>
-          <ActivityIndicator size="small" color={colors.teal} />
+          <ActivityIndicator size="small" color={colors.icon} />
           <T v="small" color={colors.inkMuted} style={s.flex}>
             {backfillLabel(backfill)}
           </T>
         </View>
       ) : backfill.phase === 'done' ? (
-        <T v="small" color={colors.teal} style={s.backfillNote}>
+        <T v="small" color={colors.positive}>
           Your watch history is with Valeo.
         </T>
       ) : null}
-
-      <Footer>
-        <PrimaryButton
-          label="Continue"
-          onPress={() => navigation.navigate('FaceScan')}
-        />
-      </Footer>
-    </Screen>
+    </StepScreen>
   );
 }
 
@@ -288,6 +280,8 @@ type ScanPhase = 'ready' | 'scanning' | 'done' | 'denied' | 'failed';
 
 export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
   const { setLastScan } = useAppState();
+  const { colors, isNight } = useTheme();
+  const s = useStyles();
   const [phase, setPhase] = useState<ScanPhase>('ready');
   const [progress, setProgress] = useState<ScanProgress | null>(null);
   const [issue, setIssue] = useState<QualityIssue | null>(null);
@@ -377,14 +371,43 @@ export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
       : 'Hold still';
 
   return (
-    <Screen edges={['top', 'bottom']}>
-      <StepHeader step={2} onBack={navigation.goBack} />
-      <T v="title">A 30-second face scan</T>
-      <T color={colors.inkMuted} style={s.sub}>
-        Your camera reads heart rate and breathing from tiny colour changes in
-        your skin. Nothing is recorded and the video never leaves your phone.
-      </T>
-
+    <StepScreen
+      step={2}
+      label="Step 2 of 4"
+      title="A 30-second face scan"
+      sub="Your camera reads heart rate and breathing from tiny colour changes in your skin. Nothing is recorded and the video never leaves your phone."
+      onBack={navigation.goBack}
+      footer={
+        phase === 'done' && (clear || estimated) ? (
+          <>
+            <PrimaryButton
+              label="Continue"
+              onPress={() => navigation.navigate('Questionnaire')}
+            />
+            {estimated ? (
+              <TextButton label="Scan again" onPress={start} />
+            ) : null}
+          </>
+        ) : (
+          <>
+            <PrimaryButton
+              label={
+                phase === 'scanning'
+                  ? 'Scanning…'
+                  : phase === 'ready'
+                  ? 'Start scan'
+                  : 'Try again'
+              }
+              onPress={phase === 'scanning' ? () => {} : start}
+            />
+            <TextButton
+              label="Skip for now"
+              onPress={() => navigation.navigate('Questionnaire')}
+            />
+          </>
+        )
+      }
+    >
       <View style={s.scan}>
         <FaceScanView
           style={StyleSheet.absoluteFill}
@@ -435,13 +458,13 @@ export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
             ['Breathing', rr, '/min'] as const,
           ].map(([k, v, u]) => (
             <View key={k} style={s.scanStat}>
-              <Label>{k}</Label>
-              <T v="heading">
+              <Label color={overPhoto.inkMuted}>{k}</Label>
+              <T v="heading" color={overPhoto.ink}>
                 {v != null ? `${v.low ? '~' : ''}${Math.round(v.value)}` : '–'}
-                <T v="small" color={colors.inkMuted}>{` ${u}`}</T>
+                <T v="small" color={overPhoto.inkMuted}>{` ${u}`}</T>
               </T>
               {v?.low ? (
-                <T v="small" color={colors.inkMuted}>
+                <T v="small" color={overPhoto.inkMuted}>
                   Low confidence
                 </T>
               ) : null}
@@ -459,54 +482,21 @@ export function FaceScanScreen({ navigation }: P<'FaceScan'>) {
             {`${pct}%`}
           </T>
         </View>
-        <ProgressBar value={pct / 100} color={colors.ink} />
+        <ProgressBar
+          value={pct / 100}
+          color={isNight ? colors.accent : colors.ink}
+          height={8}
+        />
       </View>
-
-      <Footer>
-        {phase === 'done' && (clear || estimated) ? (
-          <>
-            <PrimaryButton
-              label="Continue"
-              onPress={() => navigation.navigate('Questionnaire')}
-            />
-            {estimated ? (
-              <Pressable onPress={start} style={s.skip}>
-                <T v="small" color={colors.inkMuted}>
-                  Scan again
-                </T>
-              </Pressable>
-            ) : null}
-          </>
-        ) : (
-          <>
-            <PrimaryButton
-              label={
-                phase === 'scanning'
-                  ? 'Scanning…'
-                  : phase === 'ready'
-                  ? 'Start scan'
-                  : 'Try again'
-              }
-              onPress={phase === 'scanning' ? () => {} : start}
-            />
-            <Pressable
-              onPress={() => navigation.navigate('Questionnaire')}
-              style={s.skip}
-            >
-              <T v="small" color={colors.inkMuted}>
-                Skip for now
-              </T>
-            </Pressable>
-          </>
-        )}
-      </Footer>
-    </Screen>
+    </StepScreen>
   );
 }
 
 // 4 · Questions mapped against wearable data. One screen steps through the
 // whole set (src/data/questionnaire.ts); Back goes to the previous question.
 export function QuestionnaireScreen({ navigation }: P<'Questionnaire'>) {
+  const { colors } = useTheme();
+  const s = useStyles();
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
   const [questions, setQuestions] = useState<Question[]>(localQuestions);
@@ -564,19 +554,35 @@ export function QuestionnaireScreen({ navigation }: P<'Questionnaire'>) {
   const next = () => (last ? finish() : setIndex(index + 1));
 
   return (
-    <Screen edges={['top', 'bottom']}>
-      <StepHeader
-        step={3}
-        extra={`Question ${index + 1} of ${questions.length}`}
-        onBack={back}
-      />
-      <T v="title">{q.title}</T>
-      {q.hint ? (
-        <T color={colors.inkMuted} style={s.qHint}>
-          {q.hint}
-        </T>
-      ) : null}
-
+    <StepScreen
+      // A new question starts at the top again.
+      key={q.id}
+      step={3}
+      label={`Step 3 of 4 · Question ${index + 1} of ${questions.length}`}
+      title={q.title}
+      sub={q.hint}
+      onBack={back}
+      footer={
+        <>
+          {saveError ? (
+            <>
+              <T v="small" color={colors.danger} style={s.center}>
+                {`Answers not saved: ${saveError}`}
+              </T>
+              <TextButton
+                label="Continue without saving"
+                onPress={() => navigation.navigate('BuildTwin')}
+              />
+            </>
+          ) : null}
+          <PrimaryButton
+            label={saving ? 'Saving…' : last ? 'Finish' : 'Continue'}
+            onPress={saving ? () => {} : next}
+            disabled={picked.length === 0}
+          />
+        </>
+      }
+    >
       {q.evidence ? <EvidenceCard e={q.evidence} /> : null}
 
       <View style={s.options}>
@@ -585,60 +591,37 @@ export function QuestionnaireScreen({ navigation }: P<'Questionnaire'>) {
           return (
             <Card
               key={o}
+              plain
               highlighted={on}
               onPress={() => toggle(o)}
               style={s.option}
             >
               <T style={s.flex}>{o}</T>
-              <View style={[q.multi ? s.check : s.radio, on && s.radioOn]}>
-                {on &&
-                  (q.multi ? (
-                    <Icon name="check" size={12} color={colors.buttonInk} />
-                  ) : (
-                    <View style={s.radioDot} />
-                  ))}
+              <View style={[q.multi ? s.check : s.radio, on && s.picked]}>
+                {on ? (
+                  <Icon name="check" size={13} color={colors.onAccent} />
+                ) : null}
               </View>
             </Card>
           );
         })}
       </View>
-
-      <Footer>
-        {saveError ? (
-          <>
-            <T v="small" color={colors.danger} style={s.center}>
-              {`Answers not saved: ${saveError}`}
-            </T>
-            <Pressable
-              onPress={() => navigation.navigate('BuildTwin')}
-              style={s.skip}
-            >
-              <T v="small" color={colors.inkMuted}>
-                Continue without saving
-              </T>
-            </Pressable>
-          </>
-        ) : null}
-        <PrimaryButton
-          label={saving ? 'Saving…' : last ? 'Finish' : 'Continue'}
-          onPress={saving ? () => {} : next}
-          disabled={picked.length === 0}
-        />
-      </Footer>
-    </Screen>
+    </StepScreen>
   );
 }
 
 /** What the wearables already show for this question. */
 function EvidenceCard({ e }: { e: Evidence }) {
+  const { colors } = useTheme();
+  const s = useStyles();
   const max = e.kind === 'bars' ? Math.max(...e.values, 1) : 1;
   return (
     <Card style={s.evidence}>
       <View style={s.between}>
-        <T v="small" color={colors.inkMuted}>
+        <T v="label" style={s.flex}>
           {e.label}
         </T>
-        <T v="small" color={colors.teal}>
+        <T v="label" color={colors.accentText}>
           {e.value}
         </T>
       </View>
@@ -661,7 +644,7 @@ function EvidenceCard({ e }: { e: Evidence }) {
                 />
               </View>
             )}
-            <T v="small" color={colors.inkFaint} style={s.tiny}>
+            <T v="small" color={colors.inkMuted}>
               {day}
             </T>
           </View>
@@ -676,6 +659,8 @@ type BuildPhase = 'building' | 'built' | 'noWatch' | 'noData' | 'failed';
 
 export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
   const { setTwin, lastScan } = useAppState();
+  const { colors } = useTheme();
+  const s = useStyles();
   const [pct, setPct] = useState(0);
   const [phase, setPhase] = useState<BuildPhase>('building');
   const [built, setBuilt] = useState<Twin | null>(null);
@@ -744,21 +729,55 @@ export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
     { icon: 'list' as const, label: 'Lifestyle questions', ok: true },
   ];
   return (
-    <Screen edges={['top', 'bottom']}>
-      <View style={s.header}>
-        <View style={s.segments}>
-          {[1, 2, 3, 4].map(i => (
-            <View
-              key={i}
-              style={[s.segment, { backgroundColor: colors.ink }]}
+    <StepScreen
+      step={4}
+      label="Step 4 of 4"
+      title="Building your BioTwin"
+      footer={
+        <>
+          {phase === 'noWatch' ? (
+            <SmallButton
+              label="Pair a watch"
+              onPress={() => navigation.navigate('PairDevice')}
             />
-          ))}
-        </View>
-        <Label>Step 4 of 4</Label>
-      </View>
-      <T v="title">Building your BioTwin</T>
+          ) : null}
+          {phase === 'noData' || phase === 'noWatch' || phase === 'failed' ? (
+            <>
+              <PrimaryButton
+                label="Try again"
+                onPress={() => setAttempt(a => a + 1)}
+              />
+              <TextButton
+                label="Continue with a sample twin"
+                onPress={() => navigation.navigate('Reveal')}
+              />
+            </>
+          ) : (
+            <>
+              <PrimaryButton
+                label={phase === 'built' ? 'See my BioTwin' : 'Building…'}
+                onPress={
+                  phase === 'built'
+                    ? () => navigation.navigate('Reveal')
+                    : () => {}
+                }
+              />
+              {phase === 'building' && slow ? (
+                <TextButton
+                  label="Taking a while? Continue with a sample twin"
+                  onPress={() => navigation.navigate('Reveal')}
+                />
+              ) : null}
+            </>
+          )}
+        </>
+      }
+    >
       <View style={s.figure}>
-        <TwinFigure height={250} id="build-twin" />
+        <View style={s.figureRings}>
+          <Rings size={270} color={colors.rings} lines={8} width={1.1} />
+        </View>
+        <TwinFigure height={236} />
       </View>
       <Card style={s.list}>
         {rows.map((r, i) => (
@@ -766,24 +785,26 @@ export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
             <Icon name={r.icon} size={18} color={colors.inkMuted} />
             <T style={s.flex}>{r.label}</T>
             {r.ok ? (
-              <Icon name="check" size={16} color={colors.teal} />
+              <Icon name="check" size={18} color={colors.positive} />
             ) : (
-              <T v="small" color={colors.inkFaint}>
+              <T v="small" color={colors.inkMuted}>
                 –
               </T>
             )}
           </View>
         ))}
         <View style={[s.listRow, s.divider]}>
-          <Icon name="spark" size={18} color={colors.teal} />
+          <Icon name="spark" size={18} color={colors.accentText} />
           <View style={s.flex}>
-            <T>{backfillLabel(backfill) ?? 'Modelling 6 body systems'}</T>
+            <T v="strong">
+              {backfillLabel(backfill) ?? 'Modelling 6 body systems'}
+            </T>
             <View style={s.modelBar}>
-              <ProgressBar value={pct / 100} />
+              <ProgressBar value={pct / 100} height={8} />
             </View>
           </View>
           {phase === 'built' ? (
-            <Icon name="check" size={16} color={colors.teal} />
+            <Icon name="check" size={18} color={colors.positive} />
           ) : phase === 'building' ? (
             <ActivityIndicator size="small" color={colors.inkMuted} />
           ) : (
@@ -792,64 +813,22 @@ export function BuildTwinScreen({ navigation }: P<'BuildTwin'>) {
         </View>
       </Card>
       {phase === 'noData' || phase === 'noWatch' || phase === 'failed' ? (
-        <T v="small" color={colors.inkMuted} style={s.buildNote}>
+        <T v="small" color={colors.inkMuted}>
           {phase === 'failed'
             ? `Could not build your BioTwin: ${message}`
             : `${message} You can also continue with a sample twin.`}
         </T>
       ) : null}
-      <Footer>
-        {phase === 'noWatch' ? (
-          <SmallButton
-            label="Pair a watch"
-            onPress={() => navigation.navigate('PairDevice')}
-          />
-        ) : null}
-        {phase === 'noData' || phase === 'noWatch' || phase === 'failed' ? (
-          <>
-            <PrimaryButton
-              label="Try again"
-              onPress={() => setAttempt(a => a + 1)}
-            />
-            <Pressable
-              onPress={() => navigation.navigate('Reveal')}
-              style={s.skip}
-            >
-              <T v="small" color={colors.inkMuted}>
-                Continue with a sample twin
-              </T>
-            </Pressable>
-          </>
-        ) : (
-          <>
-            <PrimaryButton
-              label={phase === 'built' ? 'See my BioTwin' : 'Building…'}
-              onPress={
-                phase === 'built'
-                  ? () => navigation.navigate('Reveal')
-                  : () => {}
-              }
-            />
-            {phase === 'building' && slow ? (
-              <Pressable
-                onPress={() => navigation.navigate('Reveal')}
-                style={s.skip}
-              >
-                <T v="small" color={colors.inkMuted}>
-                  Taking a while? Continue with a sample twin
-                </T>
-              </Pressable>
-            ) : null}
-          </>
-        )}
-      </Footer>
-    </Screen>
+    </StepScreen>
   );
 }
 
 // 6 · The reveal
 export function RevealScreen() {
   const { completeOnboarding, twin: serverTwin } = useAppState();
+  const { colors, isNight } = useTheme();
+  const s = useStyles();
+  const insets = useSafeAreaInsets();
   const [w, setW] = useState(0);
   // The server's twin when it was built; otherwise the labelled sample.
   const twin = serverTwin
@@ -863,84 +842,125 @@ export function RevealScreen() {
       }
     : sampleTwin;
   const younger = twin.yearsYounger >= 0;
+  const difference = `${Math.abs(twin.yearsYounger)} years ${
+    younger ? 'younger' : 'older'
+  }`;
+  const stats = (
+    <View style={s.statsRow}>
+      {[
+        ['Score', `${twin.score}/100`],
+        ['Accuracy', `${twin.accuracy}%`],
+        ['Systems', `${twin.systemsModelled} modelled`],
+      ].map(([k, v]) => (
+        <View key={k} style={s.flex}>
+          <T v="small" color={isNight ? colors.inkMuted : colors.ink}>
+            {k}
+          </T>
+          <T v="strong">{v}</T>
+        </View>
+      ))}
+    </View>
+  );
+  const sample = serverTwin ? null : (
+    <Chip label="Sample twin · not your data" tone="header" />
+  );
+
   return (
-    <Screen edges={['top', 'bottom']}>
-      <View style={s.centerCol}>
-        <View style={s.chipCenter}>
-          <Chip label="Your BioTwin is live" dot />
+    <View style={s.root}>
+      {isNight ? (
+        <View style={s.revealRings} pointerEvents="none">
+          <Rings size={520} color={colors.border} lines={11} width={1.1} />
         </View>
-        <TwinFigure height={230} id="reveal-twin" />
-        <Label>Biological age</Label>
-        <T v="display" style={s.revealAge}>
-          {twin.biologicalAge.toFixed(1)}
-        </T>
-        <T v="small" color={colors.inkMuted}>
-          <T v="small" color={younger ? colors.teal : colors.orange}>
-            {`${Math.abs(twin.yearsYounger)} years ${
-              younger ? 'younger' : 'older'
-            }`}
-          </T>
-          {' than your calendar age'}
-        </T>
-        {!serverTwin ? <Chip label="Sample twin · not your data" /> : null}
-      </View>
-
-      <Card style={s.pace}>
-        <View style={s.between}>
-          <T v="small" color={colors.inkMuted}>
-            Pace of aging
-          </T>
-          <T v="small">{`${twin.paceOfAging}×`}</T>
-        </View>
-        <View
-          onLayout={e => setW(e.nativeEvent.layout.width)}
-          style={s.paceBar}
-        >
-          {w > 0 && <PaceBar value={twin.paceOfAging} width={w} />}
-        </View>
-        <View style={s.between}>
-          {['Slower', '1.0×', 'Faster'].map(l => (
-            <T key={l} v="small" color={colors.inkFaint} style={s.tiny}>
-              {l}
-            </T>
-          ))}
-        </View>
-      </Card>
-
-      <View style={s.statsRow}>
-        {[
-          ['Score', `${twin.score}/100`],
-          ['Accuracy', `${twin.accuracy}%`],
-          ['Systems', `${twin.systemsModelled} modelled`],
-        ].map(([k, v], i) => (
-          <View key={k} style={[s.stat, i > 0 && s.statBorder]}>
-            <T v="small" color={colors.inkFaint}>
-              {k}
-            </T>
-            <T>{v}</T>
-          </View>
-        ))}
-      </View>
-
-      {serverTwin?.protocol ? (
-        <Card style={s.protocolCard}>
-          <Label>{`Your plan · ${serverTwin.protocol.weeks} weeks`}</Label>
-          <T>{serverTwin.protocol.name}</T>
-          <T v="small" color={colors.inkMuted}>
-            {serverTwin.protocol.why}
-          </T>
-        </Card>
       ) : null}
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[s.reveal, { paddingTop: insets.top + 16 }]}
+      >
+        {isNight ? (
+          <>
+            <View style={s.centerCol}>
+              <View style={s.chipCenter}>
+                <Chip label="Your BioTwin is live" tone="accent" />
+              </View>
+              <TwinFigure height={240} />
+              <Label>Biological age</Label>
+              <T v="display" style={s.revealAge}>
+                {twin.biologicalAge.toFixed(1)}
+              </T>
+              <T style={s.center}>
+                <T
+                  v="strong"
+                  color={younger ? colors.accentText : colors.warning}
+                >
+                  {difference}
+                </T>
+                {' than your calendar age'}
+              </T>
+              {sample}
+            </View>
+            {stats}
+          </>
+        ) : (
+          <>
+            <View style={s.between}>
+              <Wordmark height={15} />
+              <Chip label="Your BioTwin is live" />
+            </View>
+            <View style={s.revealCard}>
+              <View style={s.revealRow}>
+                <View style={s.revealText}>
+                  <T v="label">Biological age</T>
+                  <T v="display">{twin.biologicalAge.toFixed(1)}</T>
+                  <T>{`${difference} than your calendar age`}</T>
+                  {sample}
+                </View>
+                <TwinFigure height={226} />
+              </View>
+              <View style={s.revealLine} />
+              {stats}
+            </View>
+          </>
+        )}
 
-      <Footer>
+        <Card style={s.pace}>
+          <View style={s.between}>
+            <T v="label">Pace of aging</T>
+            <T v="label">{`${twin.paceOfAging}×`}</T>
+          </View>
+          <View
+            onLayout={e => setW(e.nativeEvent.layout.width)}
+            style={s.paceBar}
+          >
+            {w > 0 && <PaceBar value={twin.paceOfAging} width={w} />}
+          </View>
+          <View style={s.between}>
+            {['Slower', '1.0×', 'Faster'].map(l => (
+              <T key={l} v="small" color={colors.inkMuted}>
+                {l}
+              </T>
+            ))}
+          </View>
+        </Card>
+
+        {serverTwin?.protocol ? (
+          <Card plain style={s.protocolCard}>
+            <Label color={colors.accentText}>
+              {`Your plan · ${serverTwin.protocol.weeks} weeks`}
+            </Label>
+            <T v="heading">{serverTwin.protocol.name}</T>
+            <T color={colors.inkMuted}>{serverTwin.protocol.why}</T>
+          </Card>
+        ) : null}
+      </ScrollView>
+      <View
+        style={[s.revealFooter, { paddingBottom: Math.max(insets.bottom, 12) }]}
+      >
         <PrimaryButton label="Enter Valeo" onPress={completeOnboarding} />
-        <Pressable hitSlop={8}>
-          <T v="small" color={colors.inkFaint} style={s.center}>
-            Add a blood panel for 95% accuracy ›
-          </T>
-        </Pressable>
-      </Footer>
-    </Screen>
+        <T v="small" color={colors.inkMuted} style={s.center}>
+          Add a blood panel for 95% accuracy
+        </T>
+      </View>
+    </View>
   );
 }
 
@@ -981,72 +1001,45 @@ function scanQuality(r: ScanResult): number | undefined {
   return c != null ? Math.max(0, Math.min(1, c)) : undefined;
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors, radius, isNight }) => ({
+  root: { flex: 1, backgroundColor: colors.background },
   flex: { flex: 1 },
   center: { textAlign: 'center' },
-  tiny: { fontSize: 10 },
-  sub: { marginTop: spacing.sm, marginBottom: spacing.md },
   between: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-  },
-  header: { gap: spacing.md, marginTop: spacing.sm, marginBottom: spacing.md },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  backSpacer: { width: 32 },
-  segments: { flex: 1, flexDirection: 'row', gap: 6 },
-  segment: {
-    flex: 1,
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: colors.border,
-  },
-  footer: {
-    marginTop: 'auto',
     gap: spacing.sm,
-    paddingBottom: spacing.sm,
-    paddingTop: spacing.md,
   },
 
   welcomeTop: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: spacing.sm,
+    paddingHorizontal: 20,
   },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  brandDot: {
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: colors.teal,
-  },
-  welcomeHero: { flex: 1 },
-  welcomeBg: { backgroundColor: colors.background },
   wall: { backgroundColor: PORTRAIT_WALL },
-  portrait: { position: 'absolute' },
-  dataTag: {
-    position: 'absolute',
-    left: 0,
-    top: '18%',
-    flexDirection: 'row',
-    gap: 6,
-    alignItems: 'flex-start',
+  welcomeLines: { position: 'absolute', left: 120, top: 270, opacity: 0.5 },
+  welcomeNightCopy: { paddingHorizontal: 20, gap: 12 },
+  welcomeTitle: isNight
+    ? { fontSize: 37, lineHeight: 42, letterSpacing: -1 }
+    : { fontSize: 30, lineHeight: 36, letterSpacing: -0.7 },
+  welcomeBlock: {
+    flex: 1,
+    overflow: 'hidden',
+    backgroundColor: colors.header,
+    borderBottomLeftRadius: 36,
+    borderBottomRightRadius: 36,
   },
-  dataTagLow: { top: '72%' },
-  welcomeTitle: {
-    fontSize: 34,
-    lineHeight: 38,
-    marginTop: spacing.sm,
-    marginBottom: spacing.sm,
-  },
+  welcomeMark: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  welcomeCopy: { paddingHorizontal: 20, paddingTop: 26, gap: 12 },
+  welcomeGo: { gap: 10, marginTop: 12 },
 
   devicePhoto: {
     width: '100%',
     height: undefined,
     aspectRatio: 460 / 162,
     borderRadius: radius.md,
-    marginBottom: spacing.md,
   },
   list: { paddingVertical: 4 },
   listRow: {
@@ -1055,131 +1048,131 @@ const s = StyleSheet.create({
     gap: 12,
     paddingVertical: 12,
   },
-  divider: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.border,
-  },
-  connected: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  divider: { borderTopWidth: 1, borderTopColor: colors.border },
+  connected: { flexDirection: 'row', alignItems: 'center', gap: 5 },
 
   // Fills the free height between the copy and the footer (portrait, like
   // the front camera), but never shorter than the old wide box on small
   // screens.
   scan: {
     flex: 1,
-    minHeight: 260,
+    minHeight: 280,
     width: '100%',
-    borderRadius: radius.lg,
+    borderRadius: radius.md,
+    borderWidth: isNight ? 1 : 3,
+    borderColor: colors.accent,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
   scanStats: {
     position: 'absolute',
-    bottom: 12,
-    left: 12,
-    right: 12,
+    bottom: 10,
+    left: 10,
+    right: 10,
     flexDirection: 'row',
     gap: 8,
   },
   scanStat: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    borderRadius: radius.sm,
-    padding: 10,
-    gap: 2,
+    backgroundColor: overPhoto.panel,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 1,
   },
   // The status may wrap to two lines; the percentage keeps its place.
   statusRow: { gap: spacing.sm },
   status: { flex: 1 },
   // Fixed width: Android measures the text once ("0%") and would let
   // "100%" spill past the edge.
-  pct: { width: 48, textAlign: 'right' },
-  scanProgress: { gap: 8, marginTop: spacing.md },
-  skip: { alignSelf: 'center', paddingVertical: 10 },
+  pct: { width: 52, textAlign: 'right' },
+  scanProgress: { gap: 8 },
 
-  evidence: { marginTop: spacing.md, gap: spacing.md },
+  evidence: { gap: 12 },
   wakeRow: { flexDirection: 'row', justifyContent: 'space-between' },
   wakeCol: { alignItems: 'center', gap: 6 },
   wakeDots: {
-    minHeight: 44,
+    height: 48,
     width: 26,
-    paddingVertical: 8,
-    borderRadius: 6,
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    backgroundColor: colors.surfaceRaised,
+    justifyContent: 'flex-end',
+    gap: 4,
   },
   wakeDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: colors.teal,
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: colors.icon,
   },
-  qHint: { marginTop: spacing.sm },
   barTrack: {
     width: 14,
-    height: 44,
-    borderRadius: 4,
+    height: 48,
+    borderRadius: 5,
     justifyContent: 'flex-end',
     overflow: 'hidden',
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: colors.track,
   },
-  barFill: { width: '100%', borderRadius: 4, backgroundColor: colors.teal },
-  check: {
-    width: 18,
-    height: 18,
-    borderRadius: 5,
-    borderWidth: 1.5,
-    borderColor: colors.inkFaint,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  options: { gap: spacing.sm, marginTop: spacing.md },
+  barFill: { width: '100%', borderRadius: 5, backgroundColor: colors.icon },
+  options: { gap: 9 },
   option: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 14,
+    minHeight: 52,
+    paddingVertical: 12,
   },
-  radio: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+  check: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
     borderWidth: 1.5,
-    borderColor: colors.inkFaint,
+    borderColor: colors.inkMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  radioOn: { borderColor: colors.ink, backgroundColor: colors.ink },
-  radioDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.buttonInk,
-  },
-
-  figure: { alignItems: 'center', marginVertical: spacing.sm },
-  buildNote: { marginTop: spacing.md },
-  backfillRow: {
-    flexDirection: 'row',
+  radio: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    borderColor: colors.inkMuted,
     alignItems: 'center',
-    gap: 8,
-    marginTop: spacing.md,
+    justifyContent: 'center',
   },
-  backfillNote: { marginTop: spacing.md },
-  protocolCard: { marginTop: spacing.md, gap: 4 },
+  picked: { borderColor: colors.accent, backgroundColor: colors.accent },
+
+  figure: {
+    height: 270,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  figureRings: { position: 'absolute' },
+  backfillRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   modelBar: { marginTop: 8 },
 
-  centerCol: { alignItems: 'center', gap: 6, marginTop: spacing.md },
-  chipCenter: { alignItems: 'center' },
-  revealAge: { marginTop: -4 },
-  pace: { marginTop: spacing.lg, gap: 8 },
-  paceBar: { height: 16 },
-  statsRow: { flexDirection: 'row', marginTop: spacing.md },
-  stat: { flex: 1, alignItems: 'center', gap: 2 },
-  statBorder: {
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    borderLeftColor: colors.border,
+  reveal: { paddingHorizontal: 20, paddingBottom: spacing.md, gap: 16 },
+  revealRings: { position: 'absolute', alignSelf: 'center', top: -20 },
+  revealFooter: { paddingHorizontal: 20, paddingTop: 8, gap: 10 },
+  revealCard: {
+    backgroundColor: colors.accent,
+    borderRadius: 28,
+    paddingHorizontal: 20,
+    paddingVertical: 22,
   },
-});
+  revealRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  revealText: { flex: 1, gap: 8 },
+  revealLine: {
+    height: 1.5,
+    backgroundColor: colors.motif,
+    marginTop: 16,
+    marginBottom: 14,
+  },
+  centerCol: { alignItems: 'center', gap: 6 },
+  chipCenter: { alignItems: 'center', marginBottom: 8 },
+  revealAge: { fontSize: 82, lineHeight: 92, letterSpacing: -4 },
+  protocolCard: { gap: 4 },
+  pace: { gap: 9 },
+  paceBar: { height: 16 },
+  statsRow: { flexDirection: 'row', gap: 10 },
+}));

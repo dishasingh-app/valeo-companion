@@ -1,8 +1,8 @@
 import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
-import { PrimaryButton, T } from '../../../components/ui';
+import { Pressable, View } from 'react-native';
+import { PrimaryButton, T, TextButton } from '../../../components/ui';
 import { Icon } from '../../../components/Icon';
-import { colors } from '../../../theme';
+import { makeStyles, useTheme } from '../../../theme';
 import type { VoiceState } from '../types/voice.types';
 
 type Props = {
@@ -23,6 +23,8 @@ export function VoiceControls({
   onToggleMute,
   onEnd,
 }: Props) {
+  const { colors } = useTheme();
+  const s = useStyles();
   if (state === 'idle') {
     return (
       <View style={s.wrap}>
@@ -38,16 +40,7 @@ export function VoiceControls({
     return (
       <View style={s.wrap}>
         <PrimaryButton label="Try again" onPress={onRetry} style={s.primary} />
-        <Pressable
-          onPress={onEnd}
-          hitSlop={10}
-          accessibilityRole="button"
-          style={s.textBtn}
-        >
-          <T v="small" color={colors.inkMuted}>
-            End conversation
-          </T>
-        </Pressable>
+        <TextButton label="End conversation" onPress={onEnd} />
       </View>
     );
   }
@@ -55,66 +48,63 @@ export function VoiceControls({
   const live = state !== 'connecting';
   return (
     <View style={s.row}>
-      <View style={s.item}>
-        <Pressable
-          onPress={onToggleMute}
-          disabled={!live}
-          accessibilityRole="button"
-          accessibilityLabel={muted ? 'Unmute microphone' : 'Mute microphone'}
-          accessibilityState={{ selected: muted }}
-          style={({ pressed }) => [
-            s.btn,
-            muted && s.btnMuted,
-            !live && s.disabled,
-            pressed && s.pressed,
-          ]}
-        >
-          <Icon
-            name="mic"
-            size={22}
-            color={muted ? colors.buttonInk : colors.ink}
-          />
-          {muted && <View style={s.slash} />}
-        </Pressable>
-        <T v="small" color={colors.inkMuted}>
-          {muted ? 'Unmute' : 'Mute'}
+      <Pressable
+        onPress={onToggleMute}
+        disabled={!live}
+        accessibilityRole="button"
+        accessibilityLabel={muted ? 'Unmute microphone' : 'Mute microphone'}
+        accessibilityState={{ selected: muted }}
+        style={({ pressed }) => [
+          s.btn,
+          muted && s.btnMuted,
+          !live && s.disabled,
+          pressed && s.pressed,
+        ]}
+      >
+        <Icon
+          name="mic"
+          size={22}
+          color={muted ? colors.onAccent : colors.ink}
+        />
+        {muted && <View style={s.slash} />}
+      </Pressable>
+      <Pressable
+        onPress={onEnd}
+        accessibilityRole="button"
+        style={({ pressed }) => [s.end, pressed && s.pressed]}
+      >
+        <T v="strong" style={s.endText}>
+          End conversation
         </T>
-      </View>
-      <View style={s.item}>
-        <Pressable
-          onPress={onEnd}
-          accessibilityRole="button"
-          accessibilityLabel="End conversation"
-          style={({ pressed }) => [s.btn, s.end, pressed && s.pressed]}
-        >
-          <Icon name="close" size={22} color="#FFFFFF" />
-        </Pressable>
-        <T v="small" color={colors.inkMuted}>
-          End
-        </T>
-      </View>
+      </Pressable>
     </View>
   );
 }
 
-const s = StyleSheet.create({
-  wrap: { alignItems: 'center', gap: 14 },
+const useStyles = makeStyles(({ colors, isNight }) => ({
+  wrap: { gap: 4 },
   primary: { alignSelf: 'stretch' },
-  textBtn: { paddingVertical: 6 },
-  row: { flexDirection: 'row', justifyContent: 'center', gap: 56 },
-  item: { alignItems: 'center', gap: 8 },
+  row: { flexDirection: 'row', gap: 12 },
   btn: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.18)',
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: colors.plain,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  btnMuted: { backgroundColor: colors.buttonBg },
-  end: { backgroundColor: colors.danger, borderColor: 'transparent' },
+  btnMuted: { backgroundColor: colors.accent, borderColor: colors.accent },
+  end: {
+    flex: 1,
+    height: 60,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: isNight ? colors.surfaceRaised : colors.ink,
+  },
+  endText: { color: isNight ? colors.ink : colors.plain, fontSize: 16 },
   disabled: { opacity: 0.4 },
   pressed: { opacity: 0.7 },
   slash: {
@@ -122,7 +112,7 @@ const s = StyleSheet.create({
     width: 30,
     height: 2.5,
     borderRadius: 2,
-    backgroundColor: colors.buttonInk,
+    backgroundColor: colors.onAccent,
     transform: [{ rotate: '-45deg' }],
   },
-});
+}));

@@ -1,29 +1,32 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { Card, IconCircle, SmallButton, T } from '../../components/ui';
 import { Icon, type IconName } from '../../components/Icon';
-import { colors, radius, spacing } from '../../theme';
+import { makeStyles, spacing, useTheme, type Colors } from '../../theme';
 import type { SleepStage } from '../../devices';
 import type { WatchState } from './useWatchData';
 import { formatClock, formatDuration } from './summarize';
 
-const STAGE_COLORS: Record<SleepStage, string> = {
-  deep: '#5D6FE0',
-  light: colors.sleep,
-  rem: colors.teal,
-  awake: colors.orange,
-};
+const stageColors = (c: Colors): Record<SleepStage, string> => ({
+  deep: c.sleepDeep,
+  light: c.sleepLight,
+  rem: c.sleepRem,
+  awake: c.sleepAwake,
+});
 
 // Real data from the paired Bluetooth watch (QC Wireless SDK), on Today.
 export function WatchSection({ w }: { w: WatchState }) {
   const navigation = useNavigation();
+  const { colors } = useTheme();
+  const s = useStyles();
+  const stages = stageColors(colors);
 
   if (!w.available) {
     return (
       <Card style={s.empty}>
-        <IconCircle name="watch" size={36} />
+        <IconCircle name="watch" />
         <T v="small" color={colors.inkMuted} style={s.flex}>
           Watch data needs the Android app on a phone. Bluetooth isn't available
           here.
@@ -36,7 +39,7 @@ export function WatchSection({ w }: { w: WatchState }) {
     <View style={s.head}>
       <T v="heading">From your watch</T>
       {w.syncing ? (
-        <ActivityIndicator color={colors.teal} />
+        <ActivityIndicator color={colors.icon} />
       ) : w.connection === 'connected' ? (
         <Pressable onPress={w.sync} hitSlop={8} style={s.syncBtn}>
           <Icon name="history" size={13} color={colors.inkMuted} />
@@ -53,10 +56,10 @@ export function WatchSection({ w }: { w: WatchState }) {
       <View style={s.wrap}>
         {header}
         <Card style={s.empty}>
-          <IconCircle name="watch" size={36} />
+          <IconCircle name="watch" />
           <View style={s.flex}>
-            <T>Pair your watch</T>
-            <T v="small" color={colors.inkFaint}>
+            <T v="strong">Pair your watch</T>
+            <T v="small" color={colors.inkMuted}>
               See your real steps, heart rate, sleep and SpO₂ here.
             </T>
           </View>
@@ -90,7 +93,7 @@ export function WatchSection({ w }: { w: WatchState }) {
       {header}
       <T
         v="small"
-        color={w.error ? colors.danger : colors.inkFaint}
+        color={w.error ? colors.danger : colors.inkMuted}
         style={s.status}
       >
         {w.error ? `Sync failed: ${w.error}` : status}
@@ -99,19 +102,17 @@ export function WatchSection({ w }: { w: WatchState }) {
       <View style={s.row}>
         <Metric
           icon="walk"
-          tint={colors.orange}
           label="Steps today"
           value={d?.steps ? d.steps.total.toLocaleString() : '–'}
           sub={d?.steps ? peakHour(d.steps.hourly) : 'No steps yet'}
           chart={
             d?.steps && d.steps.total > 0
-              ? { kind: 'bars', values: d.steps.hourly, color: colors.orange }
+              ? { kind: 'bars', values: d.steps.hourly, color: colors.chart }
               : null
           }
         />
         <Metric
           icon="heart"
-          tint={colors.danger}
           label="Heart rate"
           value={d?.heart?.latest ? `${d.heart.latest.bpm}` : '–'}
           unit={d?.heart?.latest ? 'bpm' : undefined}
@@ -124,7 +125,7 @@ export function WatchSection({ w }: { w: WatchState }) {
           }
           chart={
             d?.heart && d.heart.series.length > 1
-              ? { kind: 'line', values: d.heart.series, color: colors.danger }
+              ? { kind: 'line', values: d.heart.series, color: colors.chart }
               : null
           }
         />
@@ -132,7 +133,7 @@ export function WatchSection({ w }: { w: WatchState }) {
 
       <Card style={s.sleep}>
         <View style={s.metricHead}>
-          <Icon name="moon" size={15} color={colors.sleep} />
+          <Icon name="moon" size={17} color={colors.icon} />
           <T v="small" color={colors.inkMuted}>
             Last night
           </T>
@@ -143,7 +144,7 @@ export function WatchSection({ w }: { w: WatchState }) {
               <T v="heading" style={s.value}>
                 {formatDuration(d.sleep.asleepMin)}
               </T>
-              <T v="small" color={colors.inkFaint}>
+              <T v="small" color={colors.inkMuted}>
                 asleep · {formatClock(d.sleep.start)}–{formatClock(d.sleep.end)}
               </T>
             </View>
@@ -153,9 +154,7 @@ export function WatchSection({ w }: { w: WatchState }) {
                 .filter(k => d.sleep!.stages[k] > 0)
                 .map(k => (
                   <View key={k} style={s.legendItem}>
-                    <View
-                      style={[s.dot, { backgroundColor: STAGE_COLORS[k] }]}
-                    />
+                    <View style={[s.dot, { backgroundColor: stages[k] }]} />
                     <T v="small" color={colors.inkMuted}>
                       {k === 'rem' ? 'REM' : k[0].toUpperCase() + k.slice(1)}{' '}
                       {formatDuration(d.sleep!.stages[k])}
@@ -165,7 +164,7 @@ export function WatchSection({ w }: { w: WatchState }) {
             </View>
           </>
         ) : (
-          <T v="small" color={colors.inkFaint}>
+          <T v="small" color={colors.inkMuted}>
             {d ? 'No sleep recorded. Wear the watch to bed tonight.' : '–'}
           </T>
         )}
@@ -174,7 +173,6 @@ export function WatchSection({ w }: { w: WatchState }) {
       <View style={s.row}>
         <Metric
           icon="wave"
-          tint={colors.teal}
           label="Blood oxygen"
           value={d?.spo2?.latest ? `${d.spo2.latest.value}` : '–'}
           unit={d?.spo2?.latest ? '%' : undefined}
@@ -185,20 +183,19 @@ export function WatchSection({ w }: { w: WatchState }) {
           }
           chart={
             d?.spo2 && d.spo2.series.length > 1
-              ? { kind: 'line', values: d.spo2.series, color: colors.teal }
+              ? { kind: 'line', values: d.spo2.series, color: colors.chart }
               : null
           }
         />
         <Metric
           icon="watch"
-          tint={colors.inkMuted}
           label="Watch"
           value={d?.battery != null ? `${d.battery}` : '–'}
           unit={d?.battery != null ? '%' : undefined}
           sub={w.connection === 'connected' ? 'Connected' : 'Not connected'}
           chart={
             d?.battery != null
-              ? { kind: 'battery', values: [d.battery], color: colors.teal }
+              ? { kind: 'battery', values: [d.battery], color: colors.chart }
               : null
           }
         />
@@ -216,7 +213,6 @@ function peakHour(hourly: number[]) {
 
 function Metric({
   icon,
-  tint,
   label,
   value,
   unit,
@@ -224,18 +220,19 @@ function Metric({
   chart,
 }: {
   icon: IconName;
-  tint: string;
   label: string;
   value: string;
   unit?: string;
   sub: string;
   chart: ChartSpec | null;
 }) {
+  const { colors } = useTheme();
+  const s = useStyles();
   const [width, setWidth] = useState(0);
   return (
     <Card style={s.metric}>
       <View style={s.metricHead}>
-        <Icon name={icon} size={15} color={tint} />
+        <Icon name={icon} size={17} color={colors.icon} />
         <T v="small" color={colors.inkMuted}>
           {label}
         </T>
@@ -245,7 +242,7 @@ function Metric({
           {value}
         </T>
         {unit ? (
-          <T v="small" color={colors.inkFaint}>
+          <T v="small" color={colors.inkMuted}>
             {unit}
           </T>
         ) : null}
@@ -256,7 +253,7 @@ function Metric({
       >
         {width > 0 && chart && <Chart spec={chart} width={width} />}
       </View>
-      <T v="small" color={colors.inkFaint} numberOfLines={2}>
+      <T v="small" color={colors.inkMuted} numberOfLines={2}>
         {sub}
       </T>
     </Card>
@@ -288,6 +285,7 @@ function Bars({
   width: number;
   color: string;
 }) {
+  const { colors } = useTheme();
   const max = Math.max(...values, 1);
   const gap = 2;
   const bw = (width - gap * (values.length - 1)) / values.length;
@@ -303,7 +301,7 @@ function Bars({
             width={bw}
             height={h}
             rx={1}
-            fill={v > 0 ? color : colors.border}
+            fill={v > 0 ? color : colors.track}
           />
         );
       })}
@@ -336,7 +334,8 @@ function Sparkline({
       <Path
         d={d}
         stroke={color}
-        strokeWidth={1.6}
+        strokeWidth={2.2}
+        strokeLinecap="round"
         fill="none"
         strokeLinejoin="round"
       />
@@ -349,6 +348,9 @@ function StageBar({
 }: {
   segments: { stage: SleepStage; startPct: number; widthPct: number }[];
 }) {
+  const { colors } = useTheme();
+  const s = useStyles();
+  const stages = stageColors(colors);
   return (
     <View style={s.stageBar}>
       {segments.map((seg, i) => (
@@ -359,7 +361,7 @@ function StageBar({
             {
               left: `${seg.startPct}%`,
               width: `${Math.max(seg.widthPct, 0.4)}%`,
-              backgroundColor: STAGE_COLORS[seg.stage],
+              backgroundColor: stages[seg.stage],
             },
           ]}
         />
@@ -369,6 +371,7 @@ function StageBar({
 }
 
 function Battery({ level, width }: { level: number; width: number }) {
+  const { colors } = useTheme();
   const w = Math.min(width, 72);
   const fill = Math.max(0, Math.min(100, level)) / 100;
   return (
@@ -397,14 +400,14 @@ function Battery({ level, width }: { level: number; width: number }) {
         width={(w - 5.5) * fill}
         height={12.5}
         rx={3}
-        fill={level <= 20 ? colors.danger : colors.teal}
+        fill={level <= 20 ? colors.danger : colors.positive}
       />
     </Svg>
   );
 }
 
-const s = StyleSheet.create({
-  wrap: { gap: spacing.sm, marginTop: spacing.md },
+const useStyles = makeStyles(({ colors, radius }) => ({
+  wrap: { gap: 10, marginTop: spacing.lg },
   flex: { flex: 1 },
   head: {
     flexDirection: 'row',
@@ -413,7 +416,7 @@ const s = StyleSheet.create({
   },
   syncBtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   status: { marginTop: -4 },
-  row: { flexDirection: 'row', gap: spacing.sm },
+  row: { flexDirection: 'row', gap: 10 },
   empty: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   metric: { flex: 1, gap: 6 },
   sleep: { gap: 8 },
@@ -424,16 +427,16 @@ const s = StyleSheet.create({
     gap: 6,
     flexWrap: 'wrap',
   },
-  value: { fontSize: 26, lineHeight: 30 },
+  value: { fontSize: 25, lineHeight: 32 },
   chart: { height: CHART_H, justifyContent: 'flex-end' },
   stageBar: {
     height: 14,
     borderRadius: radius.sm,
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: colors.track,
     overflow: 'hidden',
   },
   stage: { position: 'absolute', top: 0, bottom: 0 },
   legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-});
+}));

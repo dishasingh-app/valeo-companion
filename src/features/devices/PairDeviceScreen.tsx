@@ -1,15 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import {
-  Backdrop,
+  IconButton,
   IconCircle,
   PrimaryButton,
   SmallButton,
   T,
 } from '../../components/ui';
 import { Icon } from '../../components/Icon';
-import { colors, radius, spacing } from '../../theme';
+import { Rings } from '../../components/marks';
+import { makeStyles, scrim, spacing, useTheme } from '../../theme';
 import { useAppState } from '../../state/AppState';
 import {
   getProvider,
@@ -56,6 +57,8 @@ type Phase =
 // Bottom sheet that scans for a Bluetooth watch (QC Wireless SDK) and pairs it.
 // Works only in the Android app on a real phone: emulators have no BLE radio.
 export function PairDeviceScreen() {
+  const { colors } = useTheme();
+  const s = useStyles();
   const navigation = useNavigation();
   const { setDevice } = useAppState();
   const provider = getProvider(QC_PROVIDER_ID) as QcWirelessProvider;
@@ -122,18 +125,16 @@ export function PairDeviceScreen() {
 
   return (
     <View style={s.root}>
-      <Backdrop id="pair" stops={['#14262A', '#0B1416', '#050607']} />
       <Pressable
         style={s.flex}
         onPress={navigation.goBack}
         accessibilityLabel="Close"
       />
       <View style={s.sheet}>
+        <View style={s.grip} />
         <View style={s.between}>
           <T v="heading">Pair your watch</T>
-          <Pressable onPress={navigation.goBack} hitSlop={10} style={s.close}>
-            <Icon name="close" size={14} color={colors.inkMuted} />
-          </Pressable>
+          <IconButton name="close" label="Close" onPress={navigation.goBack} />
         </View>
 
         {phase === 'starting' && (
@@ -172,9 +173,17 @@ export function PairDeviceScreen() {
 
         {(phase === 'scanning' || phase === 'scanned') && (
           <>
+            {phase === 'scanning' ? (
+              <View style={s.rings}>
+                <Rings size={150} color={colors.rings} lines={9} />
+                <View style={s.ringsIcon}>
+                  <Icon name="watch" size={42} />
+                </View>
+              </View>
+            ) : null}
             <View style={s.scanHead}>
               {phase === 'scanning' ? (
-                <ActivityIndicator color={colors.teal} />
+                <ActivityIndicator color={colors.icon} />
               ) : (
                 <Icon name="bluetooth" size={16} color={colors.inkMuted} />
               )}
@@ -188,14 +197,14 @@ export function PairDeviceScreen() {
             </View>
             {found.slice(0, 10).map(d => (
               <Pressable key={d.id} style={s.row} onPress={() => pair(d)}>
-                <IconCircle name="watch" size={32} />
+                <IconCircle name="watch" />
                 <View style={s.flex}>
-                  <T>{d.name || 'Unnamed device'}</T>
-                  <T v="small" color={colors.inkFaint}>
+                  <T v="strong">{d.name || 'Unnamed device'}</T>
+                  <T v="small" color={colors.inkMuted}>
                     {d.id} · {signalLabel(d.signal)}
                   </T>
                 </View>
-                <Icon name="chevron" size={12} color={colors.inkFaint} />
+                <Icon name="chevron" size={12} color={colors.inkMuted} />
               </Pressable>
             ))}
             {phase === 'scanned' && (
@@ -215,7 +224,7 @@ export function PairDeviceScreen() {
           <>
             <Status
               icon="check"
-              tone={colors.teal}
+              tone={colors.positive}
               text={`${paired.name} is paired${
                 paired.batteryLevel != null
                   ? ` · battery ${paired.batteryLevel}%`
@@ -266,17 +275,20 @@ function Status({
   text,
   spinner,
   icon,
-  tone = colors.inkMuted,
+  tone: given,
 }: {
   text: string;
   spinner?: boolean;
   icon?: 'bluetooth' | 'check' | 'close';
   tone?: string;
 }) {
+  const { colors } = useTheme();
+  const s = useStyles();
+  const tone = given ?? colors.inkMuted;
   return (
     <View style={s.status}>
       {spinner ? (
-        <ActivityIndicator color={colors.teal} />
+        <ActivityIndicator color={colors.icon} />
       ) : icon ? (
         <Icon name={icon} size={18} color={tone} />
       ) : null}
@@ -287,8 +299,8 @@ function Status({
   );
 }
 
-const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
+const useStyles = makeStyles(({ colors }) => ({
+  root: { flex: 1, backgroundColor: scrim },
   flex: { flex: 1 },
   between: {
     flexDirection: 'row',
@@ -296,18 +308,28 @@ const s = StyleSheet.create({
     alignItems: 'center',
   },
   sheet: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    padding: spacing.lg,
-    paddingBottom: spacing.xl,
+    backgroundColor: colors.plain,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: spacing.xl + 8,
     gap: spacing.md,
   },
-  close: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: colors.surfaceRaised,
+  grip: {
+    width: 44,
+    height: 5,
+    borderRadius: 5,
+    alignSelf: 'center',
+    backgroundColor: colors.border,
+  },
+  rings: { alignSelf: 'center' },
+  ringsIcon: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -317,7 +339,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     paddingTop: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: 1,
     borderTopColor: colors.border,
   },
   status: {
@@ -326,4 +348,4 @@ const s = StyleSheet.create({
     gap: 12,
     minHeight: 52,
   },
-});
+}));

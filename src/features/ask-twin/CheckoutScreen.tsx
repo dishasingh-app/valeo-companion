@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { Backdrop, PrimaryButton, T } from '../../components/ui';
+import { IconButton, PrimaryButton, T } from '../../components/ui';
 import { Icon, type IconName } from '../../components/Icon';
-import { colors, radius, spacing } from '../../theme';
+import { makeStyles, scrim, spacing, useTheme } from '../../theme';
 import type { RootStackParamList } from '../../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Checkout'>;
@@ -20,37 +20,37 @@ const ROWS: { k: string; v: string; sub?: string; icon?: IconName }[] = [
 // Slide 4, screen 4: payment sheet with the employer co-pay.
 // No payment provider is connected; "Pay" only shows a confirmation.
 export function CheckoutScreen({ navigation }: Props) {
+  const { colors } = useTheme();
+  const s = useStyles();
   const [paid, setPaid] = useState(false);
   return (
     <View style={s.root}>
-      <Backdrop id="checkout" stops={['#1A2030', '#0E121C', '#050607']} />
       <Pressable
         style={s.flex}
         onPress={navigation.goBack}
         accessibilityLabel="Close"
       />
       <View style={s.sheet}>
+        <View style={s.grip} />
         <View style={s.between}>
           <T v="heading">Checkout</T>
-          <Pressable onPress={navigation.goBack} hitSlop={10} style={s.close}>
-            <Icon name="close" size={14} color={colors.inkMuted} />
-          </Pressable>
+          <IconButton name="close" label="Close" onPress={navigation.goBack} />
         </View>
 
         {ROWS.map(r => (
           <View key={r.k} style={s.row}>
-            <T v="small" color={colors.inkFaint} style={s.key}>
+            <T v="small" color={colors.inkMuted} style={s.key}>
               {r.k}
             </T>
             <View style={s.flex}>
               <T v="small">{r.v}</T>
               {r.sub && (
-                <T v="small" color={colors.inkFaint}>
+                <T v="small" color={colors.inkMuted}>
                   {r.sub}
                 </T>
               )}
             </View>
-            <Icon name="chevron" size={12} color={colors.inkFaint} />
+            <Icon name="chevron" size={12} color={colors.inkMuted} />
           </View>
         ))}
 
@@ -67,7 +67,7 @@ export function CheckoutScreen({ navigation }: Props) {
             <T v="small" color={colors.inkMuted}>
               Covered by Meridian Group
             </T>
-            <T v="small" color={colors.teal}>
+            <T v="small" color={colors.positive}>
               − AED 472.00
             </T>
           </View>
@@ -79,8 +79,8 @@ export function CheckoutScreen({ navigation }: Props) {
 
         {paid ? (
           <View style={s.done}>
-            <Icon name="check" size={18} color={colors.teal} />
-            <T color={colors.teal}>
+            <Icon name="check" size={18} color={colors.positive} />
+            <T color={colors.positive}>
               Booked. Sample checkout, no payment taken.
             </T>
           </View>
@@ -92,8 +92,8 @@ export function CheckoutScreen({ navigation }: Props) {
   );
 }
 
-const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
+const useStyles = makeStyles(({ colors }) => ({
+  root: { flex: 1, backgroundColor: scrim },
   flex: { flex: 1 },
   between: {
     flexDirection: 'row',
@@ -101,34 +101,34 @@ const s = StyleSheet.create({
     alignItems: 'center',
   },
   sheet: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    padding: spacing.lg,
-    paddingBottom: spacing.xl,
+    backgroundColor: colors.plain,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    paddingBottom: spacing.xl + 8,
     gap: spacing.md,
   },
-  close: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: colors.surfaceRaised,
-    alignItems: 'center',
-    justifyContent: 'center',
+  grip: {
+    width: 44,
+    height: 5,
+    borderRadius: 5,
+    alignSelf: 'center',
+    backgroundColor: colors.border,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     paddingTop: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: 1,
     borderTopColor: colors.border,
   },
   key: { width: 64 },
   lines: {
     gap: 8,
     paddingTop: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: 1,
     borderTopColor: colors.border,
   },
   total: { marginTop: 4 },
@@ -139,4 +139,4 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 52,
   },
-});
+}));

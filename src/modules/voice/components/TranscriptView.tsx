@@ -1,16 +1,11 @@
 import React, { useRef } from 'react';
-import {
-  ScrollView,
-  StyleSheet,
-  View,
-  type ScrollViewInstance,
-} from 'react-native';
+import { ScrollView, View, type ScrollViewInstance } from 'react-native';
 import { T } from '../../../components/ui';
 import {
   ValeoItemCard,
   type ValeoCardItem,
 } from '../../../components/ValeoItemCard';
-import { colors, spacing } from '../../../theme';
+import { font, makeStyles, spacing, useTheme } from '../../../theme';
 import type { TranscriptEntry } from '../types/voice.types';
 
 type Props = {
@@ -20,10 +15,12 @@ type Props = {
 };
 
 /**
- * Live captions. The newest assistant line is large; earlier lines and the
- * user's words are quieter. Auto-scrolls to the latest words.
+ * Live captions, scrolled to the latest words. At night the newest answer is
+ * large and earlier lines are quieter; by day both sides are chat bubbles.
  */
 export function TranscriptView({ entries, placeholder, onCard }: Props) {
+  const { colors, isNight } = useTheme();
+  const s = useStyles();
   const scroll = useRef<ScrollViewInstance>(null);
   const lastAssistant = [...entries]
     .reverse()
@@ -33,7 +30,7 @@ export function TranscriptView({ entries, placeholder, onCard }: Props) {
     return (
       <View style={s.empty}>
         {placeholder ? (
-          <T v="body" color={colors.inkFaint} style={s.center}>
+          <T v="body" color={colors.inkMuted} style={s.center}>
             {placeholder}
           </T>
         ) : null}
@@ -54,7 +51,10 @@ export function TranscriptView({ entries, placeholder, onCard }: Props) {
       {entries.map(e =>
         e.role === 'user' ? (
           <View key={e.id} style={s.userRow}>
-            <T v="small" color={colors.inkMuted} style={s.userText}>
+            <T
+              style={s.userText}
+              color={isNight ? colors.ink : colors.onAccent}
+            >
               {e.text}
             </T>
           </View>
@@ -62,13 +62,19 @@ export function TranscriptView({ entries, placeholder, onCard }: Props) {
           <View key={e.id} style={s.answer}>
             {e.text || e.interrupted ? (
               <T
-                v={e.id === lastAssistant ? 'heading' : 'body'}
-                color={e.id === lastAssistant ? colors.ink : colors.inkMuted}
-                style={[s.assistant, e.id === lastAssistant && s.latest]}
+                color={
+                  isNight && e.id !== lastAssistant
+                    ? colors.inkMuted
+                    : colors.ink
+                }
+                style={[
+                  s.assistant,
+                  isNight && e.id === lastAssistant && s.latest,
+                ]}
               >
                 {e.text}
                 {e.interrupted ? (
-                  <T v="small" color={colors.inkFaint}>
+                  <T v="small" color={colors.inkMuted}>
                     {'  — interrupted'}
                   </T>
                 ) : null}
@@ -88,7 +94,7 @@ export function TranscriptView({ entries, placeholder, onCard }: Props) {
   );
 }
 
-const s = StyleSheet.create({
+const useStyles = makeStyles(({ colors, isNight }) => ({
   scroll: { flex: 1 },
   content: { paddingVertical: spacing.sm, gap: 12 },
   empty: { flex: 1, justifyContent: 'center', paddingHorizontal: spacing.lg },
@@ -96,13 +102,27 @@ const s = StyleSheet.create({
   userRow: { alignItems: 'flex-end' },
   userText: {
     maxWidth: '85%',
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    borderRadius: 18,
+    borderBottomRightRadius: 4,
+    backgroundColor: isNight ? colors.surfaceRaised : colors.accent,
     overflow: 'hidden',
   },
   answer: { gap: 12 },
-  assistant: { paddingRight: spacing.lg },
-  latest: { fontSize: 20, lineHeight: 28 },
-});
+  assistant: isNight
+    ? { paddingRight: spacing.lg }
+    : {
+        alignSelf: 'flex-start',
+        maxWidth: '92%',
+        paddingHorizontal: 16,
+        paddingVertical: 13,
+        borderRadius: 18,
+        borderBottomLeftRadius: 4,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: colors.surface,
+        overflow: 'hidden',
+      },
+  latest: { ...font('medium'), fontSize: 19, lineHeight: 28 },
+}));

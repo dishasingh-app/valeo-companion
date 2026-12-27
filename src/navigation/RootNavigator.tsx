@@ -1,6 +1,10 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View } from 'react-native';
-import { DarkTheme, NavigationContainer } from '@react-navigation/native';
+import {
+  DarkTheme,
+  DefaultTheme,
+  NavigationContainer,
+} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import {
   createBottomTabNavigator,
@@ -13,7 +17,8 @@ import type {
 } from './types';
 import { TabBar } from './TabBar';
 import { useAppState } from '../state/AppState';
-import { colors } from '../theme';
+import { layout } from '../components/ui';
+import { useTheme } from '../theme';
 import {
   BuildTwinScreen,
   ConnectDeviceScreen,
@@ -36,30 +41,23 @@ const Root = createNativeStackNavigator<RootStackParamList>();
 const Onboarding = createNativeStackNavigator<OnboardingStackParamList>();
 const Tabs = createBottomTabNavigator<MainTabParamList>();
 
-const navTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    background: colors.background,
-    card: colors.background,
-    primary: colors.teal,
-    text: colors.ink,
-    border: colors.border,
-  },
-};
-
 // Bottom sheets over the current screen (Checkout, PairDevice).
 const sheetOptions = {
   presentation: 'transparentModal' as const,
-  animation: 'slide_from_bottom' as const,
+  animation: 'fade' as const,
+  contentStyle: { backgroundColor: 'transparent' },
 };
 
-const stackOptions = {
-  headerShown: false,
-  contentStyle: { backgroundColor: colors.background },
-};
+function useStackOptions() {
+  const { colors } = useTheme();
+  return {
+    headerShown: false,
+    contentStyle: { backgroundColor: colors.background },
+  };
+}
 
 function OnboardingNavigator() {
+  const stackOptions = useStackOptions();
   return (
     <Onboarding.Navigator screenOptions={stackOptions}>
       <Onboarding.Screen name="Welcome" component={WelcomeScreen} />
@@ -81,6 +79,7 @@ function OnboardingNavigator() {
 const renderTabBar = (props: BottomTabBarProps) => <TabBar {...props} />;
 
 function MainTabs() {
+  const { colors } = useTheme();
   return (
     <Tabs.Navigator
       tabBar={renderTabBar}
@@ -98,8 +97,28 @@ function MainTabs() {
 
 export function RootNavigator() {
   const { hasOnboarded, ready } = useAppState();
+  const { colors, isNight } = useTheme();
+  const stackOptions = useStackOptions();
+  const navTheme = useMemo(() => {
+    const base = isNight ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      colors: {
+        ...base.colors,
+        background: colors.background,
+        card: colors.background,
+        primary: colors.accent,
+        text: colors.ink,
+        border: colors.border,
+      },
+    };
+  }, [colors, isNight]);
   // A blank frame for the moment the stored session is read.
-  if (!ready) return <View style={bootStyle} />;
+  if (!ready) {
+    return (
+      <View style={[layout.flex, { backgroundColor: colors.background }]} />
+    );
+  }
   return (
     <NavigationContainer theme={navTheme}>
       <Root.Navigator screenOptions={stackOptions}>
@@ -131,5 +150,3 @@ export function RootNavigator() {
     </NavigationContainer>
   );
 }
-
-const bootStyle = { flex: 1, backgroundColor: colors.background };

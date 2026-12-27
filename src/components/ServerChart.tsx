@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import Svg, { Circle, Polyline, Rect, Text as SvgText } from 'react-native-svg';
-import { colors } from '../theme';
+import { font, useTheme, type Colors } from '../theme';
 
 // The chart shape the Valeo Business server uses everywhere (Today's insight,
 // chat replies): x labels, values that may contain null (no reading), and an
@@ -11,8 +11,8 @@ export function ServerChart({
   labels,
   values,
   range,
-  color = colors.orange,
-  height = 110,
+  color: tint,
+  height = 124,
 }: {
   kind: 'line' | 'bars';
   labels: string[];
@@ -21,6 +21,8 @@ export function ServerChart({
   color?: string;
   height?: number;
 }) {
+  const { colors } = useTheme();
+  const color = tint ?? colors.chart;
   const [width, setWidth] = useState(0);
   const band = range && range[1] > range[0] ? range : null;
   const nums = values.filter((v): v is number => v != null);
@@ -32,8 +34,8 @@ export function ServerChart({
       {width > 0 && nums.length > 0 && (
         <Svg width={width} height={height}>
           {kind === 'bars'
-            ? bars(values, labels, width, height, color)
-            : line(values, labels, band, width, height, color)}
+            ? bars(values, labels, width, height, color, colors)
+            : line(values, labels, band, width, height, color, colors)}
         </Svg>
       )}
     </View>
@@ -45,7 +47,12 @@ function labelEvery(n: number) {
   return Math.max(1, Math.ceil(n / 7));
 }
 
-function xLabels(labels: string[], x: (i: number) => number, height: number) {
+function xLabels(
+  labels: string[],
+  x: (i: number) => number,
+  height: number,
+  colors: Colors,
+) {
   const every = labelEvery(labels.length);
   return labels.map((l, i) =>
     i % every === 0 || i === labels.length - 1 ? (
@@ -53,8 +60,9 @@ function xLabels(labels: string[], x: (i: number) => number, height: number) {
         key={`l${i}`}
         x={x(i)}
         y={height - 4}
-        fill={colors.inkFaint}
-        fontSize={9}
+        fill={colors.inkMuted}
+        fontSize={11}
+        {...font('regular')}
         textAnchor="middle"
       >
         {l}
@@ -70,6 +78,7 @@ function line(
   width: number,
   height: number,
   color: string,
+  colors: Colors,
 ) {
   const nums = values.filter((v): v is number => v != null);
   const pad = 14;
@@ -78,10 +87,10 @@ function line(
   const span = Math.max(1, hi - lo);
   const min = lo - span * 0.1;
   const max = hi + span * 0.1;
-  const plotH = height - 22;
+  const plotH = height - 26;
   const n = Math.max(2, values.length);
   const x = (i: number) => pad + (i * (width - pad * 2)) / (n - 1);
-  const y = (v: number) => 6 + (plotH - 6) * (1 - (v - min) / (max - min));
+  const y = (v: number) => 20 + (plotH - 20) * (1 - (v - min) / (max - min));
   // Split at gaps so a missing day doesn't draw a fake line across it.
   const runs: string[][] = [[]];
   values.forEach((v, i) => {
@@ -100,7 +109,8 @@ function line(
           y={y(band[1])}
           width={width}
           height={Math.max(1, y(band[0]) - y(band[1]))}
-          fill="rgba(255,255,255,0.05)"
+          rx={6}
+          fill={colors.chartBand}
         />
       )}
       {runs
@@ -111,7 +121,9 @@ function line(
             points={r.join(' ')}
             fill="none"
             stroke={color}
-            strokeWidth={1.6}
+            strokeWidth={2.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
           />
         ))}
       {values.map((v, i) =>
@@ -121,11 +133,7 @@ function line(
             cx={x(i)}
             cy={y(v)}
             r={i === last ? 4 : 2.5}
-            fill={colors.background}
-            stroke={
-              band && (v > band[1] || v < band[0]) ? color : colors.inkMuted
-            }
-            strokeWidth={1.4}
+            fill={color}
           />
         ),
       )}
@@ -134,13 +142,14 @@ function line(
           x={x(last)}
           y={y(values[last] as number) - 9}
           fill={colors.ink}
-          fontSize={10}
+          fontSize={13}
+          {...font('semibold')}
           textAnchor="middle"
         >
           {String(Math.round(values[last] as number))}
         </SvgText>
       )}
-      {xLabels(labels, x, height)}
+      {xLabels(labels, x, height, colors)}
     </>
   );
 }
@@ -151,9 +160,10 @@ function bars(
   width: number,
   height: number,
   color: string,
+  colors: Colors,
 ) {
   const max = Math.max(1, ...values.map(v => v ?? 0));
-  const plotH = height - 18;
+  const plotH = height - 24;
   const gap = values.length > 12 ? 3 : 8;
   const bw = (width - gap * (values.length - 1)) / values.length;
   const x = (i: number) => i * (bw + gap) + bw / 2;
@@ -176,7 +186,7 @@ function bars(
           />
         );
       })}
-      {xLabels(labels, x, height)}
+      {xLabels(labels, x, height, colors)}
     </>
   );
 }

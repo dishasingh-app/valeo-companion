@@ -1,6 +1,6 @@
 import React from 'react';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
-import { colors } from '../theme';
+import { useTheme } from '../theme';
 
 export type IconName =
   | 'home'
@@ -47,7 +47,9 @@ interface Props {
 }
 
 // Line icons drawn on a 24×24 grid, stroke only, to match the slides.
-export function Icon({ name, size = 20, color = colors.ink }: Props) {
+export function Icon({ name, size = 20, color: tint }: Props) {
+  const { colors } = useTheme();
+  const color = tint ?? colors.ink;
   const p = {
     stroke: color,
     strokeWidth: 1.7,
@@ -67,8 +69,8 @@ export function Icon({ name, size = 20, color = colors.ink }: Props) {
       case 'person':
         return (
           <>
-            <Circle {...p} cx={12} cy={5} r={2.2} />
-            <Path {...p} d="M8 21l1-9h6l1 9M9 12l-2 4M15 12l2 4" />
+            <Circle cx={12} cy={8} r={4} {...p} />
+            <Path d="M4.5 20.5c.8-4 3.8-6 7.5-6s6.7 2 7.5 6" {...p} />
           </>
         );
       case 'path':
